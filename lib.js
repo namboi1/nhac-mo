@@ -112,6 +112,27 @@ export function parseAlbum(json) {
   return { id, title, artist: albumArtist, license, tracks };
 }
 
+// ---------- File nhạc trên máy ----------
+export const LOCAL_PREFIX = 'local:';
+export const isLocal = (track) => Boolean(track?.key?.startsWith(LOCAL_PREFIX));
+
+const AUDIO_TYPES = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac',
+};
+const extension = (name) => name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase() ?? '';
+export const isAudioFile = (file) => extension(file.name) in AUDIO_TYPES || /^audio\//.test(file.type ?? '');
+export const audioType = (file) => AUDIO_TYPES[extension(file.name)] ?? file.type;
+
+/** "01. Ca sĩ - Tên bài.mp3" thành nghệ sĩ và tên bài. */
+export function parseFileName(name) {
+  const base = name.normalize('NFC').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ').trim();
+  const clean = base.replace(/^\d{1,3}(?:\s*[.)-]\s*|\s+)(?=\S)/, '') || base;
+  const [artist, ...rest] = clean.split(/\s+[-–]\s+/);
+  return rest.length
+    ? { artist: artist.trim(), title: rest.join(' - ').trim() }
+    : { artist: 'Nhạc của tôi', title: clean || 'Không tên' };
+}
+
 /** Đọc danh sách phát đã lưu, bỏ qua dữ liệu hỏng. */
 export function parsePlaylists(text) {
   try {
@@ -119,7 +140,7 @@ export function parsePlaylists(text) {
     if (!Array.isArray(data)) return [];
     return data
       .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks))
-      .map((p) => ({ ...p, tracks: p.tracks.filter((t) => t?.key && t.title && t.url?.startsWith(`${ARCHIVE}/`)) }));
+      .map((p) => ({ ...p, tracks: p.tracks.filter((t) => t?.key && t.title && (isLocal(t) || t.url?.startsWith(`${ARCHIVE}/`))) }));
   } catch {
     return [];
   }

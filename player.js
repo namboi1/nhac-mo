@@ -1,9 +1,8 @@
 // Trình phát: một thẻ <audio> duy nhất cùng hàng đợi bài hát.
 // iOS chỉ cho tự chuyển bài khi khóa máy nếu dùng lại đúng thẻ đã được người dùng bấm phát,
 // nên địa chỉ của mọi bài phải có sẵn trong hàng đợi trước khi bài hiện tại kết thúc.
-import { coverUrl } from './lib.js';
 
-export function createPlayer(audio, { onChange, onError }) {
+export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, getCover }) {
   let queue = [];
   let index = -1;
   let failures = 0;
@@ -14,12 +13,14 @@ export function createPlayer(audio, { onChange, onError }) {
   function load(i) {
     index = i;
     const track = current();
-    audio.src = track.url;
+    const url = getUrl(track);
+    if (!url) { fail(); return; }
+    audio.src = url;
     start();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title, artist: track.artist, album: track.album,
-        artwork: [{ src: coverUrl(track.albumId) }],
+        artwork: getCover ? [{ src: getCover(track) }] : [],
       });
     }
     onChange();
@@ -28,6 +29,13 @@ export function createPlayer(audio, { onChange, onError }) {
   function start() {
     // Lỗi tải bài đã được sự kiện "error" xử lý; ở đây chỉ báo khi trình duyệt chặn phát.
     audio.play().catch((e) => { if (e.name === 'NotAllowedError') onError('Bấm nút phát để nghe tiếp'); });
+  }
+
+  function fail() {
+    failures += 1;
+    // Dừng sau 3 lỗi liên tiếp để không chạy hết danh sách khi mất mạng.
+    if (hasNext() && failures < 3) { onError('Không phát được bài này, chuyển sang bài tiếp'); load(index + 1); }
+    else { audio.pause(); onError('Không phát được. Kiểm tra mạng hoặc file rồi thử lại.'); onChange(); }
   }
 
   const api = {
@@ -48,13 +56,7 @@ export function createPlayer(audio, { onChange, onError }) {
 
   audio.addEventListener('ended', api.next);
   audio.addEventListener('playing', () => { failures = 0; onChange(); });
-  audio.addEventListener('error', () => {
-    if (!current()) return;
-    failures += 1;
-    // Dừng sau 3 lỗi liên tiếp để không chạy hết danh sách khi mất mạng.
-    if (hasNext() && failures < 3) { onError('Không phát được bài này, chuyển sang bài tiếp'); api.next(); }
-    else { onError('Không phát được. Kiểm tra mạng rồi bấm phát lại.'); onChange(); }
-  });
+  audio.addEventListener('error', () => { if (current()) fail(); });
   for (const name of ['play', 'pause', 'loadedmetadata']) audio.addEventListener(name, onChange);
 
   if ('mediaSession' in navigator) {

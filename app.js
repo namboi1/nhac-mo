@@ -1,5 +1,6 @@
-import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, PAGE_SIZE } from './lib.js';
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
+import { loadLocal, localTracks, addFiles, removeLocal, localUrl } from './local.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -83,8 +84,14 @@ $('picker-close').onclick = () => $('picker').close();
 $('picker').addEventListener('close', () => { if (location.hash.startsWith('#/list')) route(); });
 
 // ---------- Trình phát ----------
-const player = createPlayer(audio, { onChange: renderPlayer, onError: toast });
+const player = createPlayer(audio, {
+  onChange: renderPlayer, onError: toast,
+  getUrl: (t) => (isLocal(t) ? localUrl(t.key) : t.url),
+  getCover: trackCover,
+});
 let seeking = false;
+
+function trackCover(track) { return isLocal(track) ? 'icon-192.png' : coverUrl(track.albumId); }
 
 function renderPlayer() {
   const track = player.current();
@@ -93,12 +100,15 @@ function renderPlayer() {
   for (const where of ['mini', 'player']) {
     $(`${where}-title`).textContent = track.title;
     $(`${where}-artist`).textContent = track.artist;
-    const src = coverUrl(track.albumId);
-    if ($(`${where}-cover`).src !== src) $(`${where}-cover`).src = src;
+    const src = trackCover(track);
+    if ($(`${where}-cover`).getAttribute('src') !== src) $(`${where}-cover`).src = src;
   }
-  $('player-license').textContent = track.license?.name ?? 'Xem trang gốc';
-  $('player-license').href = track.license?.url ?? pageUrl(track.albumId);
-  $('player-source').href = pageUrl(track.albumId);
+  $('player-credit').hidden = isLocal(track);
+  if (!isLocal(track)) {
+    $('player-license').textContent = track.license?.name ?? 'Xem trang gốc';
+    $('player-license').href = track.license?.url ?? pageUrl(track.albumId);
+    $('player-source').href = pageUrl(track.albumId);
+  }
   for (const id of ['play', 'mini-play']) {
     setIcon($(id), player.playing() ? 'pause' : 'play');
     $(id).setAttribute('aria-label', player.playing() ? 'Tạm dừng' : 'Phát');
@@ -222,6 +232,44 @@ function showList(id) {
   renderPlayer();
 }
 
+function showMine() {
+  const tracks = localTracks();
+  const input = el('input', { type: 'file', multiple: true, accept: 'audio/*,.mp3,.m4a,.aac,.wav,.flac', hidden: true });
+  const addButton = el('button', { onclick: () => input.click() }, 'Thêm file nhạc');
+  input.onchange = async () => {
+    const files = [...input.files];
+    if (!files.length) return;
+    addButton.disabled = true;
+    addButton.textContent = 'Đang lưu…';
+    let message;
+    try {
+      const { added, duplicate, unsupported, error } = await addFiles(files);
+      message = [`Đã thêm ${added} bài`, duplicate && `${duplicate} bài đã có sẵn`, unsupported && `${unsupported} file không phải nhạc`,
+        error && (error.name === 'QuotaExceededError' ? 'máy hết chỗ lưu' : 'có file không lưu được')].filter(Boolean).join(', ');
+    } catch { message = 'Không lưu được file trên trình duyệt này'; }
+    toast(message);
+    if (view.contains(addButton)) showMine();
+  };
+  const remove = async (track) => {
+    if (!confirm(`Xóa “${track.title}” khỏi app? File gốc của bạn không bị ảnh hưởng.`)) return;
+    try { await removeLocal(track.key); } catch { toast('Không xóa được, thử lại sau'); return; }
+    if (playlists.some((p) => p.tracks.some((t) => t.key === track.key))) {
+      for (const p of playlists) p.tracks = p.tracks.filter((t) => t.key !== track.key);
+      savePlaylists();
+    }
+    if (location.hash === '#/mine') showMine();
+  };
+  view.replaceChildren(el('h1', {}, 'Nhạc của tôi'),
+    el('div', { className: 'actions' }, addButton, input,
+      tracks.length ? el('button', { className: 'quiet', onclick: () => player.play(tracks, 0) }, 'Phát tất cả') : null),
+    tracks.length ? el('ul', {}, ...tracks.map((t, i) => {
+      const row = trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t)));
+      row.append(iconButton('remove', `Xóa ${t.title} khỏi app`, () => remove(t)));
+      return row;
+    })) : note('Chọn file MP3, M4A, AAC, WAV hoặc FLAC có trong ứng dụng Tệp. Nhạc chỉ lưu trên máy này và nghe được khi mất mạng. Hãy giữ lại file gốc vì hệ điều hành có thể xóa dữ liệu của app.'));
+  renderPlayer();
+}
+
 // ---------- Điều hướng ----------
 let pending;
 function route() {
@@ -230,16 +278,19 @@ function route() {
   const [, name = '', rest = ''] = location.hash.match(/^#\/([^/]*)\/?(.*)$/) ?? [];
   let arg = rest;
   try { arg = decodeURIComponent(rest); } catch { /* địa chỉ hỏng: dùng nguyên văn */ }
-  const inLists = name.startsWith('list');
+  const tab = name === 'mine' ? 1 : name.startsWith('list') ? 2 : 0;
   document.querySelectorAll('.dock nav a').forEach((a, i) => {
-    if (inLists === (i === 1)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (i === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (name === 'album') showAlbum(arg, pending.signal);
+  else if (name === 'mine') showMine();
   else if (name === 'lists') showLists();
   else if (name === 'list') showList(arg);
   else showSearch(name === 'search' ? arg : '', pending.signal);
 }
 addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
 route();
+loadLocal().then(() => { if (location.hash === '#/mine') showMine(); })
+  .catch((e) => console.warn('Không đọc được nhạc đã lưu', e));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Không bật được chế độ mở offline', e));

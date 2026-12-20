@@ -19,11 +19,14 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 | `style.css` | Màu sắc, bố cục, chế độ sáng và tối |
 | `lib.js` | Tạo địa chỉ tìm kiếm, đọc dữ liệu, giấy phép |
 | `player.js` | Hàng đợi, chuyển bài, nút trên màn hình khóa |
+| `local.js` | Nhạc của tôi: lưu file trên máy bằng IndexedDB |
 | `app.js` | Các màn hình và danh sách phát |
 | `sw.js` | Lưu giao diện để mở khi mất mạng |
 | `tools/make_icons.py` | Vẽ biểu tượng: `python tools/make_icons.py .` |
 
 Danh sách phát lưu trong trình duyệt của từng máy (`localStorage`, khóa `nhac-mo.playlists`).
+
+File trong mục Nhạc của tôi cũng chỉ nằm trên máy (IndexedDB, tên `nhac-mo`). Hệ điều hành có thể xóa dữ liệu này, nên hãy giữ file gốc.
 
 ## Kiểm thử
 

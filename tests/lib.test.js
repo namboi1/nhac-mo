@@ -70,3 +70,21 @@ test('album thiếu tác giả thì lấy tên nghệ sĩ chung của các bài'
   assert.equal(make('A', 'A'), 'A');
   assert.equal(make('A', 'B'), 'Không rõ tác giả');
 });
+
+test('đọc nghệ sĩ và tên bài từ tên file', () => {
+  assert.deepEqual(lib.parseFileName('01. Ca Sĩ - Tên Bài.mp3'), { artist: 'Ca Sĩ', title: 'Tên Bài' });
+  assert.deepEqual(lib.parseFileName('测试_歌.m4a'), { artist: 'Nhạc của tôi', title: '测试 歌' });
+  assert.equal(lib.parseFileName('1975.mp3').title, '1975');
+  assert.equal(lib.parseFileName('Tiếng Việt'.normalize('NFD') + '.mp3').title, 'Tiếng Việt'.normalize('NFC'));
+});
+
+test('nhận đúng loại file nhạc', () => {
+  assert.equal(lib.isAudioFile({ name: 'a.M4A', type: '' }), true);
+  assert.equal(lib.isAudioFile({ name: 'a.pdf', type: 'application/pdf' }), false);
+  assert.equal(lib.audioType({ name: 'a.m4a', type: '' }), 'audio/mp4');
+});
+
+test('danh sách phát giữ được bài trên máy', () => {
+  const t = { key: 'local:1', title: 'A' };
+  assert.deepEqual(lib.parsePlaylists(JSON.stringify([{ id: '1', name: 'x', tracks: [t] }]))[0].tracks, [t]);
+});
