@@ -40,7 +40,10 @@
       <button id="player-close" class="icon" aria-label="Đóng trình phát"></button>
       <p><small>Đang phát từ</small><span id="player-album"></span></p>
     </header>
-    <div class="art"><img id="player-cover" class="cover" alt=""></div>
+    <div id="art" class="art" role="button" tabindex="0" aria-label="Ẩn hoặc hiện nút điều khiển">
+      <img id="player-cover" class="cover" alt="" draggable="false">
+      <span id="skip-hint" class="skip-hint" aria-hidden="true"></span>
+    </div>
     <div class="now">
       <div>
         <h2 id="player-title"></h2>
@@ -49,7 +52,7 @@
       <button id="player-marks" class="icon" aria-label="Mốc trong bài"></button>
       <button id="player-add" class="icon" aria-label="Thêm vào danh sách phát"></button>
     </div>
-    <div>
+    <div class="progress">
       <div class="bar">
       <input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="Vị trí trong bài">
       <div id="ticks" class="ticks" aria-hidden="true"></div>

@@ -103,6 +103,23 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .player > .art { flex: 1 1 0; min-height: 140px; display: grid; place-items: center; container-type: size; }
 .art .cover { width: min(100cqw, 100cqh); border-radius: 12px; box-shadow: 0 16px 40px rgb(0 0 0 / .4); transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
 .paused .art .cover { transform: scale(.9); }
+.art, .player header p { touch-action: none; cursor: pointer; }
+.art, .art img, .player header p, .immersive { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.skip-hint {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%); padding: 10px 14px; border-radius: 20px;
+  background: rgb(0 0 0 / .6); color: #fff; font-weight: 600; opacity: 0; pointer-events: none;
+}
+.skip-hint.right { left: auto; right: 12px; }
+
+/* Đắm chìm: chỉ còn ảnh, tên bài và nền chuyển động chậm. */
+.immersive, .immersive * { touch-action: none; }
+.immersive > :is(header, .progress, .controls, .tools, .credit), .immersive .now .icon { display: none; }
+.immersive .now { text-align: center; margin-bottom: 9vh; animation: appear .5s; }
+.player-bg { transition: filter .6s; }
+.immersive .player-bg { filter: blur(48px) brightness(.5) saturate(1.5); animation: drift 36s ease-in-out infinite alternate; }
+.immersive.paused .player-bg { animation-play-state: paused; }
+@keyframes drift { from { transform: none; } 50% { transform: translate(-6%, 5%) rotate(10deg) scale(1.15); } to { transform: translate(6%, -5%) rotate(-12deg) scale(1.25); } }
+@keyframes appear { from { opacity: 0; } }
 .now { display: flex; align-items: center; gap: 12px; }
 .now > div { flex: 1; min-width: 0; }
 .now h2 { font-size: 22px; letter-spacing: -.01em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -131,7 +148,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .player > .credit { display: flex; justify-content: center; gap: 20px; font-size: 13px; line-height: 24px; }
 .player .credit a { color: var(--soft); }
 @media (max-height: 620px) { .player[open] { gap: 8px; } }
-@media (prefers-reduced-motion: reduce) { .player[open] { animation: none; } .art .cover { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .player[open] { animation: none; } .art .cover, .player-bg { transition: none; } .immersive .player-bg, .immersive .now { animation: none; } }
 .picker { max-height: calc(100dvh - 32px); overflow-y: auto; width: min(400px, calc(100% - 32px)); border-radius: 12px; padding: 20px; }
 .picker .pick { display: block; width: 100%; text-align: left; padding: 0; background: none; color: var(--ink); border-bottom: 1px solid var(--line); border-radius: 0; font-weight: 400; }
 .picker form { margin: 16px 0 8px; }

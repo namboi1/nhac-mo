@@ -22,6 +22,7 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 | `local.js` | Nhạc của tôi: lưu file trên máy bằng IndexedDB |
 | `image.js` | Thu nhỏ ảnh đại diện thành ảnh vuông |
 | `equalizer.js` | Chỉnh âm trầm, trung, cao bằng Web Audio |
+| `gestures.js` | Nhận chạm, chạm đúp và vuốt trên trình phát |
 | `app.js` | Các màn hình và danh sách phát |
 | `sw.js` | Lưu giao diện để mở khi mất mạng |
 | `tools/make_icons.py` | Vẽ biểu tượng: `python tools/make_icons.py .` |

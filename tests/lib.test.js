@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as lib from '../lib.js';
+import { swipeResult } from '../gestures.js';
 
 test('làm sạch từ khóa nhưng giữ tiếng Việt', () => {
   assert.equal(lib.cleanQuery('  nhạc "chill") OR (x:* '), 'nhạc chill or x');
@@ -141,4 +142,12 @@ test('mốc: đọc giờ, tìm mốc đang phát, bỏ dữ liệu hỏng', () 
   assert.deepEqual(lib.mergeMarks(marks, { time: 20, title: 'c' }).map((m) => m.title), ['a', 'c']);
   assert.deepEqual(lib.parseMarks('{"k":[{"time":5,"title":"x"},{"time":"y"}],"z":3}'), { k: [{ time: 5, title: 'x' }] });
   assert.deepEqual(lib.parseMarks('{hỏng'), {});
+});
+
+test('vuốt: đủ xa hoặc đủ nhanh mới tính', () => {
+  assert.equal(swipeResult('x', -80, 5, 0.1), 'left');
+  assert.equal(swipeResult('x', 30, 0, 0.8), 'right');
+  assert.equal(swipeResult('x', 30, 0, 0.1), null);
+  assert.equal(swipeResult('y', 0, 130, 0.1), 'down');
+  assert.equal(swipeResult('y', 0, -200, 2), null);
 });

@@ -1,6 +1,7 @@
 import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseMarks, parseMarkList, parseClock, mergeMarks, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
 import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
+import { listenGestures } from './gestures.js';
 import { createEqualizer } from './equalizer.js';
 import { squareImage } from './image.js';
 
@@ -9,6 +10,7 @@ const view = $('view');
 const audio = $('audio');
 const DEFAULT_COVER = 'icon-192.png';
 const EQ_STORE = 'nhac-mo.eq';
+const HINT_STORE = 'nhac-mo.hint';
 const MARK_STORE = 'nhac-mo.marks';
 const MODE_STORE = 'nhac-mo.mode';
 const QUEUE_STORE = 'nhac-mo.queue';
@@ -216,8 +218,79 @@ $('repeat').onclick = () => {
   player.setRepeat(REPEATS[(REPEATS.indexOf(player.mode().repeat) + 1) % REPEATS.length]);
   store(MODE_STORE, player.mode());
 };
-$('mini-open').onclick = () => $('player').showModal();
 $('player-close').onclick = () => $('player').close();
+$('mini-open').onclick = () => {
+  $('player').showModal();
+  if (readSaved(HINT_STORE)) return;
+  store(HINT_STORE, true);
+  toast('Chạm ảnh để ẩn nút, vuốt ngang để chuyển bài, chạm đúp để tua');
+};
+
+// ---------- Màn hình đắm chìm và thao tác vuốt ----------
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const ease = 'cubic-bezier(.2, .8, .2, 1)';
+const animate = (node, frames, duration = 300) => node.animate(frames, { duration: calm.matches ? 0 : duration, easing: ease });
+const immersive = () => $('player').classList.contains('immersive');
+
+function setImmersive(on) {
+  if (on === immersive()) return;
+  const before = $('art').getBoundingClientRect();
+  $('player').classList.toggle('immersive', on);
+  const after = $('art').getBoundingClientRect();
+  // Trượt ảnh từ vị trí cũ sang vị trí mới thay vì nhảy cóc.
+  const shift = before.top + before.height / 2 - after.top - after.height / 2;
+  animate($('art'), [{ transform: `translateY(${shift}px)` }, { transform: 'none' }], 420);
+}
+function skipBy(seconds) {
+  player.skip(seconds);
+  const hint = $('skip-hint');
+  hint.textContent = `${seconds > 0 ? '+' : '−'}15 giây`;
+  hint.classList.toggle('right', seconds > 0);
+  hint.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], 700);
+}
+/** Vuốt chưa đủ: trả ảnh hoặc trình phát về chỗ cũ. */
+function springBack(axis, dx, dy) {
+  $('art').style.transform = $('player').style.transform = '';
+  if (axis === 'x') animate($('art'), [{ transform: `translateX(${dx}px)` }, { transform: 'none' }]);
+  else if (!immersive() && dy > 0) animate($('player'), [{ transform: `translateY(${dy}px)` }, { transform: 'none' }]);
+}
+const gestures = listenGestures($('player'), {
+  accepts: (target) => immersive() || Boolean(target.closest('#art, .player header p')),
+  onTap: () => { if ($('player').open) setImmersive(!immersive()); },
+  onDoubleTap: (side) => skipBy(side === 'right' ? 15 : -15),
+  onDrag(axis, dx, dy) {
+    if (axis === 'x') $('art').style.transform = `translateX(${dx}px)`;
+    else if (!immersive()) $('player').style.transform = `translateY(${Math.max(dy, 0)}px)`;
+  },
+  onRelease: springBack,
+  onSwipe(direction, dx, dy) {
+    if (direction === 'down') {
+      if (immersive()) { setImmersive(false); return; }
+      const slide = animate($('player'), [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(100%)' }], 220);
+      slide.onfinish = () => { $('player').style.transform = ''; $('player').close(); };
+      return;
+    }
+    if (direction === 'left' && !player.hasNext()) {
+      springBack('x', dx, 0);
+      toast('Đã tới bài cuối');
+      return;
+    }
+    $('art').style.transform = '';
+    // Gọi ngay trong thao tác của người dùng để iOS cho phép phát bài mới.
+    if (direction === 'left') player.next(); else player.prev();
+    animate($('art'), [{ transform: `translateX(${direction === 'left' ? 60 : -60}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 360);
+  },
+});
+$('art').onkeydown = (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  setImmersive(!immersive());
+};
+// Phím Esc thoát màn hình đắm chìm trước, rồi mới đóng trình phát.
+$('player').addEventListener('cancel', (e) => {
+  if (e.target === $('player') && immersive()) { e.preventDefault(); setImmersive(false); }
+});
+$('player').addEventListener('close', () => { gestures.cancelTap(); $('player').classList.remove('immersive'); });
 $('player-add').onclick = () => openPicker(player.current());
 $('player-edit').onclick = () => openEditor(player.current());
 
