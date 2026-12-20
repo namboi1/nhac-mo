@@ -27,6 +27,8 @@ function el(tag, props = {}, ...children) {
 const ICONS = {
   play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   next: 'M5 4v16l11-8zM17 4h3v16h-3z', prev: 'M19 4v16L8 12zM4 4h3v16H4z',
+  down: 'M5.6 8 12 14.4 18.4 8l1.6 1.6-8 8-8-8z',
+  eq: 'M6 3h2v6H6zM4 10h6v2H4zM6 13h2v8H6zM16 3h2v10h-2zM14 14h6v2h-6zM16 17h2v4h-2z',
   edit: 'M4 16.5V20h3.5L18 9.5 14.5 6zM15.9 4.6l1.5-1.5 3.5 3.5-1.5 1.5z',
   add: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z', remove: 'M5 11h14v2H5z',
 };
@@ -110,6 +112,10 @@ function renderPlayer() {
     const src = trackCover(track);
     if ($(`${where}-cover`).getAttribute('src') !== src) $(`${where}-cover`).src = src;
   }
+  const art = trackCover(track);
+  if ($('player-bg').getAttribute('src') !== art) $('player-bg').src = art;
+  $('player-album').textContent = track.album;
+  $('player').classList.toggle('paused', !player.playing());
   $('player-edit').hidden = !isLocal(track);
   $('player-credit').hidden = isLocal(track);
   if (!isLocal(track)) {
@@ -133,10 +139,13 @@ function renderTime() {
   $('seek').max = Math.max(total, 1);
   $('seek').value = player.time();
   $('time-now').textContent = formatTime(player.time());
+  paintSeek();
 }
-$('seek').oninput = () => { seeking = true; $('time-now').textContent = formatTime(+$('seek').value); };
+function paintSeek() { $('seek').style.setProperty('--done', `${(100 * $('seek').value) / $('seek').max}%`); }
+$('seek').oninput = () => { seeking = true; paintSeek(); $('time-now').textContent = formatTime(+$('seek').value); };
 $('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
 setIcon($('prev'), 'prev'); setIcon($('next'), 'next'); setIcon($('mini-next'), 'next');
+setIcon($('player-close'), 'down'); setIcon($('player-add'), 'add'); setIcon($('player-eq-icon'), 'eq'); setIcon($('player-edit-icon'), 'edit');
 $('play').onclick = $('mini-play').onclick = player.toggle;
 $('next').onclick = $('mini-next').onclick = player.next;
 $('prev').onclick = player.prev;
@@ -172,7 +181,8 @@ function setEq(change) {
 function renderEq() {
   $('eq-on').checked = eq.on;
   $('eq-controls').disabled = !eq.on;
-  $('player-eq').textContent = eq.on ? 'Chỉnh âm: đang bật' : 'Chỉnh âm';
+  $('player-eq-label').textContent = eq.on ? 'Chỉnh âm: bật' : 'Chỉnh âm';
+  $('player-eq').classList.toggle('on', eq.on);
   for (const band of EQ_BANDS) {
     $(`eq-${band}`).value = eq[band];
     $(`eq-${band}-value`).textContent = `${eq[band] > 0 ? '+' : ''}${eq[band]} dB`;

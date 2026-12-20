@@ -35,23 +35,35 @@
   </footer>
 
   <dialog id="player" class="player" aria-label="Trình phát">
-    <button id="player-close" class="quiet">Đóng</button>
-    <img id="player-cover" class="cover" alt="">
-    <h2 id="player-title"></h2>
-    <p id="player-artist" class="muted"></p>
-    <input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="Vị trí trong bài">
-    <div class="times"><span id="time-now">0:00</span><span id="time-total">0:00</span></div>
+    <img id="player-bg" class="player-bg" alt="">
+    <header>
+      <button id="player-close" class="icon" aria-label="Đóng trình phát"></button>
+      <p><small>Đang phát từ</small><span id="player-album"></span></p>
+    </header>
+    <div class="art"><img id="player-cover" class="cover" alt=""></div>
+    <div class="now">
+      <div>
+        <h2 id="player-title"></h2>
+        <p id="player-artist" class="muted"></p>
+      </div>
+      <button id="player-add" class="icon" aria-label="Thêm vào danh sách phát"></button>
+    </div>
+    <div>
+      <input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="Vị trí trong bài">
+      <div class="times"><span id="time-now">0:00</span><span id="time-total">0:00</span></div>
+    </div>
     <div class="controls">
       <button id="prev" class="icon" aria-label="Bài trước"></button>
       <button id="play" class="icon main" aria-label="Phát"></button>
       <button id="next" class="icon" aria-label="Bài tiếp"></button>
     </div>
-    <button id="player-add" class="wide">Thêm vào danh sách phát</button>
-    <button id="player-eq" class="quiet center">Chỉnh âm</button>
-    <button id="player-edit" class="quiet center" hidden>Sửa tên và ảnh</button>
+    <div class="tools">
+      <button id="player-eq"><span id="player-eq-icon"></span><span id="player-eq-label">Chỉnh âm</span></button>
+      <button id="player-edit" hidden><span id="player-edit-icon"></span>Sửa tên, ảnh</button>
+    </div>
     <p id="player-credit" class="credit">
-      Giấy phép <a id="player-license" target="_blank" rel="noopener"></a><br>
-      <a id="player-source" target="_blank" rel="noopener">Xem trang gốc trên Internet Archive</a>
+      <a id="player-license" target="_blank" rel="noopener"></a>
+      <a id="player-source" target="_blank" rel="noopener">Trang gốc</a>
     </p>
   </dialog>
 
