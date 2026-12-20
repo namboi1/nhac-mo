@@ -1,12 +1,12 @@
 // Trình phát: hàng đợi bài hát phát qua một thẻ <audio> tại mỗi thời điểm.
 // iOS chỉ cho tự chuyển bài khi khóa máy nếu dùng lại đúng thẻ đã được người dùng bấm phát,
 // nên địa chỉ của mọi bài phải có sẵn trong hàng đợi trước khi bài hiện tại kết thúc.
-import { shuffled } from './lib.js';
+import { shuffled, markIndexAt } from './lib.js';
 
 const SKIP = 15;
 
 export function createPlayer(element, {
-  onChange, onError, getUrl = (t) => t.url, getCover, onStart, onTime, onQueue,
+  onChange, onError, getUrl = (t) => t.url, getCover, getMarks = () => [], onStart, onTime, onQueue,
   mode = { shuffle: false, repeat: 'off' },
 }) {
   let audio;
@@ -21,6 +21,11 @@ export function createPlayer(element, {
   const nextIndex = () => (index + 1 < queue.length ? index + 1 : mode.repeat === 'all' && queue.length ? 0 : -1);
   const hasNext = () => nextIndex() >= 0;
 
+  let shownMark = -1;
+  const marks = () => (current() ? getMarks(current()) : []);
+  const markIndex = () => markIndexAt(marks(), api.time());
+  const nextMark = () => marks().find((m) => m.time > api.time() + 0.5);
+
   function load(i, time = 0) {
     const duration = i === index ? api.duration() : 0;
     index = i;
@@ -30,6 +35,7 @@ export function createPlayer(element, {
     if (!url) { fail(); return; }
     audio.src = url;
     start();
+    shownMark = markIndex();
     showMetadata();
     onQueue?.();
     onChange();
@@ -38,12 +44,14 @@ export function createPlayer(element, {
   function showMetadata() {
     if (!('mediaSession' in navigator)) return;
     const track = current();
+    const mark = marks()[markIndex()];
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.title, artist: track.artist, album: track.album,
+      title: mark?.title ?? track.title, artist: track.artist, album: mark ? track.title : track.album,
       artwork: getCover ? [{ src: getCover(track) }] : [],
     });
-    // Màn hình khóa iPhone chỉ hiện một cặp nút: nghe một bài thì tua 15 giây, nhiều bài thì chuyển bài.
-    const single = queue.length === 1;
+    // Màn hình khóa iPhone chỉ hiện một cặp nút: nghe một bài không có mốc
+    // thì tua 15 giây, còn lại thì chuyển bài hoặc chuyển mốc.
+    const single = queue.length === 1 && !marks().length;
     setAction('previoustrack', single ? null : api.prev);
     setAction('nexttrack', single ? null : api.next);
     setAction('seekbackward', single ? () => api.skip(-SKIP) : null);
@@ -73,7 +81,11 @@ export function createPlayer(element, {
   }
 
   const api = {
-    current, hasNext,
+    current,
+    hasNext: () => Boolean(nextMark()) || hasNext(),
+    mark: () => marks()[markIndex()],
+    /** Gọi sau khi người dùng thêm, sửa hoặc xóa mốc của bài đang phát. */
+    marksChanged() { shownMark = markIndex(); showMetadata(); onChange(); },
     playing: () => !audio.paused,
     time: () => pending?.time ?? audio.currentTime,
     duration: () => (Number.isFinite(audio.duration) ? audio.duration : pending?.duration || current()?.length || 0),
@@ -138,8 +150,21 @@ export function createPlayer(element, {
       else if (audio.error || !audio.src) { failures = 0; load(index, api.time()); }
       else start();
     },
-    next() { if (hasNext()) load(nextIndex()); },
-    prev() { if (api.time() > 3 || index <= 0) api.seek(0); else load(index - 1); },
+    next() {
+      const mark = nextMark();
+      if (mark) api.seek(mark.time);
+      else if (hasNext()) load(nextIndex());
+    },
+    /** Về đầu mốc (hoặc đầu bài) đang nghe; bấm khi vừa bắt đầu thì lùi thêm một mốc hoặc một bài. */
+    prev() {
+      const list = marks();
+      const i = markIndex();
+      const time = api.time();
+      if (i >= 0 && time - list[i].time > 3) api.seek(list[i].time);
+      else if (i > 0) api.seek(list[i - 1].time);
+      else if (time > 3 || index <= 0) api.seek(0);
+      else load(index - 1);
+    },
     skip(seconds) { api.seek(api.time() + seconds); },
     seek(t) {
       const total = api.duration();
@@ -166,7 +191,10 @@ export function createPlayer(element, {
     });
     on('ended', ended);
     on('error', () => { if (current()) fail(); });
-    if (onTime) on('timeupdate', onTime);
+    on('timeupdate', () => {
+      if (markIndex() !== shownMark) { shownMark = markIndex(); showMetadata(); onChange(); }
+      onTime?.();
+    });
     for (const name of ['play', 'pause']) on(name, onChange);
   }
   api.switchTo(element);

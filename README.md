@@ -28,6 +28,8 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 
 Danh sách phát lưu trong trình duyệt của từng máy (`localStorage`, khóa `nhac-mo.playlists`).
 
+Mốc trong bài lưu ở `localStorage`, khóa `nhac-mo.marks`. Có thể dán danh sách, mỗi dòng một mốc như `12:30 Tên bài`.
+
 File trong mục Nhạc của tôi cũng chỉ nằm trên máy (IndexedDB, tên `nhac-mo`). Hệ điều hành có thể xóa dữ liệu này, nên hãy giữ file gốc.
 
 ## Kiểm thử

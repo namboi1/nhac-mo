@@ -1,4 +1,4 @@
-import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseMarks, parseMarkList, parseClock, mergeMarks, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
 import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
 import { createEqualizer } from './equalizer.js';
@@ -9,6 +9,7 @@ const view = $('view');
 const audio = $('audio');
 const DEFAULT_COVER = 'icon-192.png';
 const EQ_STORE = 'nhac-mo.eq';
+const MARK_STORE = 'nhac-mo.marks';
 const MODE_STORE = 'nhac-mo.mode';
 const QUEUE_STORE = 'nhac-mo.queue';
 const POSITION_STORE = 'nhac-mo.position';
@@ -36,6 +37,7 @@ const ICONS = {
   repeat: 'M7 5h10V2l4 4-4 4V7H7v4H5V7a2 2 0 0 1 2-2zM17 19H7v3l-4-4 4-4v3h10v-4h2v4a2 2 0 0 1-2 2z',
   back15: 'M12 4a8.5 8.5 0 1 1-8.5 8.5M12 1 8.5 4 12 7',
   skip15: 'M12 4a8.5 8.5 0 1 0 8.5 8.5M12 1l3.5 3-3.5 3',
+  flag: 'M5 3h2v1h11l-2.5 4.5L18 13H7v8H5z',
   edit: 'M4 16.5V20h3.5L18 9.5 14.5 6zM15.9 4.6l1.5-1.5 3.5 3.5-1.5 1.5z',
   add: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z', remove: 'M5 11h14v2H5z',
 };
@@ -106,6 +108,8 @@ $('picker-close').onclick = () => $('picker').close();
 $('picker').addEventListener('close', () => { if (location.hash.startsWith('#/list')) route(); });
 
 // ---------- Trình phát ----------
+let allMarks = parseMarks(readSaved(MARK_STORE));
+const marksOf = (track) => allMarks[track?.key] ?? [];
 let eq = parseEq(readSaved(EQ_STORE));
 const player = createPlayer(audio, {
   onChange: () => { renderPlayer(); savePosition(); }, onError: toast,
@@ -113,7 +117,7 @@ const player = createPlayer(audio, {
   onQueue: saveQueue, mode: parseMode(readSaved(MODE_STORE)),
   onStart: () => { if (eq.on) resumeEq(); },
   getUrl: (t) => (isLocal(t) ? localUrl(t.key) : t.url),
-  getCover: trackCover,
+  getCover: trackCover, getMarks: marksOf,
 });
 let seeking = false;
 
@@ -154,6 +158,9 @@ function renderPlayer() {
   if ($('player-bg').getAttribute('src') !== art) $('player-bg').src = art;
   $('player-album').textContent = track.album;
   $('player').classList.toggle('paused', !player.playing());
+  const mark = player.mark();
+  if (mark) $('player-artist').textContent = `${mark.title} · ${track.artist}`;
+  renderTicks();
   const { shuffle, repeat } = player.mode();
   $('shuffle').classList.toggle('on', shuffle);
   $('shuffle').setAttribute('aria-pressed', shuffle);
@@ -184,6 +191,14 @@ function renderTime() {
   $('time-now').textContent = formatTime(player.time());
   paintSeek();
 }
+function renderTicks() {
+  const total = player.duration();
+  $('ticks').replaceChildren(...marksOf(player.current()).filter((m) => m.time > 0 && m.time < total).map((m) => {
+    const tick = el('i');
+    tick.style.setProperty('--at', m.time / total);
+    return tick;
+  }));
+}
 function paintSeek() { $('seek').style.setProperty('--done', `${(100 * $('seek').value) / $('seek').max}%`); }
 $('seek').oninput = () => { seeking = true; paintSeek(); $('time-now').textContent = formatTime(+$('seek').value); };
 $('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
@@ -205,6 +220,82 @@ $('mini-open').onclick = () => $('player').showModal();
 $('player-close').onclick = () => $('player').close();
 $('player-add').onclick = () => openPicker(player.current());
 $('player-edit').onclick = () => openEditor(player.current());
+
+// ---------- Mốc trong bài ----------
+let marking; // bài đang mở màn hình mốc
+let editingMark = null;
+setIcon($('player-marks'), 'flag');
+
+function saveMarks(track, list) {
+  if (list.length) allMarks[track.key] = list; else delete allMarks[track.key];
+  try { localStorage.setItem(MARK_STORE, JSON.stringify(allMarks)); } catch { toast('Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn'); }
+  if (player.current()?.key === track.key) player.marksChanged();
+}
+function resetMarkForm() {
+  editingMark = null;
+  $('mark-time').value = player.current()?.key === marking.key ? formatTime(player.time()) : '0:00';
+  $('mark-title').value = '';
+  $('mark-save').textContent = 'Thêm';
+}
+function renderMarks() {
+  const list = marksOf(marking);
+  const playing = player.current()?.key === marking.key ? player.mark() : null;
+  $('marks-list').replaceChildren(...(list.length ? list.map((mark) => {
+    const row = el('div', { className: `row${mark === playing ? ' playing' : ''}` },
+      el('button', { className: 'open', onclick: () => {
+        if (player.current()?.key !== marking.key) return;
+        player.seek(mark.time);
+        if (!player.playing()) player.toggle();
+        $('marks').close();
+      } }, el('time', {}, formatTime(mark.time)), el('span', { className: 'text' }, el('b', {}, mark.title))),
+      iconButton('edit', `Sửa mốc ${mark.title}`, () => {
+        editingMark = mark;
+        $('mark-time').value = formatTime(mark.time);
+        $('mark-title').value = mark.title;
+        $('mark-save').textContent = 'Lưu';
+        $('mark-title').focus();
+      }),
+      iconButton('remove', `Xóa mốc ${mark.title}`, () => {
+        saveMarks(marking, marksOf(marking).filter((m) => m !== mark));
+        if (editingMark === mark) resetMarkForm();
+        renderMarks();
+      }));
+    return row;
+  }) : [el('p', { className: 'muted' }, 'Chưa có mốc nào. Khi bản mix sang bài mới, đặt tên rồi bấm Thêm.')]));
+}
+$('player-marks').onclick = () => {
+  marking = player.current();
+  $('mark-paste').value = '';
+  $('marks-bulk').open = false;
+  resetMarkForm();
+  renderMarks();
+  $('marks').showModal();
+};
+$('mark-now').onclick = () => { $('mark-time').value = formatTime(player.time()); };
+$('mark-form').onsubmit = (e) => {
+  e.preventDefault();
+  const time = parseClock($('mark-time').value);
+  if (time === null) { toast('Thời gian cần có dạng 12:30 hoặc 1:02:30'); return; }
+  if (player.duration() && time >= player.duration()) { toast('Mốc này nằm ngoài độ dài của bài'); return; }
+  const others = marksOf(marking).filter((m) => m !== editingMark);
+  const title = $('mark-title').value.trim() || `Mốc ${others.length + 1}`;
+  saveMarks(marking, mergeMarks(others, { time, title }));
+  resetMarkForm();
+  renderMarks();
+};
+$('mark-import').onclick = () => {
+  const found = parseMarkList($('mark-paste').value);
+  const total = player.duration();
+  const valid = found.filter((m) => !total || m.time < total);
+  if (!valid.length) { toast(found.length ? 'Các mốc đều nằm ngoài độ dài của bài' : 'Không thấy mốc nào. Mỗi dòng cần có thời gian, ví dụ 12:30 Tên bài'); return; }
+  saveMarks(marking, mergeMarks(marksOf(marking), valid));
+  $('mark-paste').value = '';
+  $('marks-bulk').open = false;
+  resetMarkForm();
+  renderMarks();
+  toast(`Đã thêm ${valid.length} mốc${found.length > valid.length ? `, bỏ ${found.length - valid.length} mốc ngoài độ dài bài` : ''}`);
+};
+$('marks-close').onclick = () => $('marks').close();
 
 // ---------- Chỉnh âm ----------
 const eqAudio = new Audio();
@@ -311,6 +402,7 @@ $('edit-delete').onclick = async () => {
   if (!confirm('Xóa bài này khỏi app? File gốc của bạn không bị ảnh hưởng.')) return;
   try { await removeLocal(key); } catch { toast('Không xóa được, thử lại sau'); return; }
   changePlaylists((tracks) => tracks.filter((t) => t.key !== key), key);
+  saveMarks({ key }, []);
   $('editor').close();
   refreshLocal();
 };

@@ -46,10 +46,14 @@
         <h2 id="player-title"></h2>
         <p id="player-artist" class="muted"></p>
       </div>
+      <button id="player-marks" class="icon" aria-label="Mốc trong bài"></button>
       <button id="player-add" class="icon" aria-label="Thêm vào danh sách phát"></button>
     </div>
     <div>
+      <div class="bar">
       <input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="Vị trí trong bài">
+      <div id="ticks" class="ticks" aria-hidden="true"></div>
+      </div>
       <div class="times"><span id="time-now">0:00</span><span id="time-total">0:00</span></div>
     </div>
     <div class="controls">
@@ -79,6 +83,23 @@
       <button>Tạo</button>
     </form>
     <button id="picker-close" class="quiet">Hủy</button>
+  </dialog>
+
+  <dialog id="marks" class="picker" aria-label="Mốc trong bài">
+    <h2>Mốc trong bài</h2>
+    <div id="marks-list"></div>
+    <form id="mark-form" class="edit">
+      <label>Thời gian
+        <span class="pair"><input id="mark-time" autocomplete="off"><button type="button" id="mark-now" class="quiet">Lấy lúc này</button></span>
+      </label>
+      <label>Tên bài <span class="pair"><input id="mark-title" maxlength="200" autocomplete="off"><button id="mark-save">Thêm</button></span></label>
+    </form>
+    <details id="marks-bulk">
+      <summary>Dán cả danh sách</summary>
+      <textarea id="mark-paste" rows="5" aria-label="Danh sách mốc" placeholder="0:00 Bài mở đầu&#10;3:45 Bài thứ hai&#10;1:02:10 Bài cuối"></textarea>
+      <button type="button" id="mark-import">Thêm các mốc này</button>
+    </details>
+    <button id="marks-close" class="quiet">Đóng</button>
   </dialog>
 
   <dialog id="mixer" class="picker" aria-label="Chỉnh âm">

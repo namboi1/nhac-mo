@@ -158,6 +158,50 @@ export function parseFileName(name) {
     : { artist: 'Nhạc của tôi', title: clean || 'Không tên' };
 }
 
+// ---------- Mốc trong bài ----------
+/** Xếp theo thời gian; hai mốc cùng một giây thì giữ mốc thêm sau. */
+export function mergeMarks(...lists) {
+  const bySecond = new Map();
+  for (const mark of lists.flat()) bySecond.set(Math.floor(mark.time), mark);
+  return [...bySecond.values()].sort((a, b) => a.time - b.time);
+}
+
+/** Đọc "1:02:03" hoặc "12:30" thành giây. Trả về null nếu sai. */
+export function parseClock(text) {
+  const match = text.trim().match(/^(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)$/);
+  return match ? Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+}
+
+/** Đọc danh sách mỗi dòng một mốc, ví dụ "1. 12:30 - Tên bài". Dòng không có thời gian bị bỏ qua. */
+export function parseMarkList(text) {
+  const clock = /(?<![\d:])(?:\d{1,2}:)?\d{1,3}:[0-5]\d(?![\d:])/g;
+  const edges = /^[\s\-–—|.,:;()[\]]+|[\s\-–—|,:;([]+$/g;
+  const marks = [];
+  for (const line of text.split(/\r?\n/)) {
+    const times = line.match(clock);
+    if (!times) continue;
+    const title = line.replace(clock, ' ').replace(/[([]\s*[-–—]?\s*[)\]]/g, ' ').replace(edges, '')
+      .replace(/^\d{1,3}[.)]\s*/, '').replace(edges, '').replace(/\s+/g, ' ');
+    marks.push({ time: parseClock(times[0]), title: title.slice(0, 200) || `Mốc ${marks.length + 1}` });
+  }
+  return mergeMarks(marks);
+}
+
+/** Vị trí của mốc đang phát, -1 nếu chưa tới mốc đầu tiên. */
+export const markIndexAt = (marks, time) => marks.findLastIndex((m) => m.time <= time + 0.3);
+
+export function parseMarks(text) {
+  const out = {};
+  let data;
+  try { data = JSON.parse(text); } catch { return out; }
+  for (const [key, list] of Object.entries(data ?? {})) {
+    if (!Array.isArray(list)) continue;
+    const marks = list.filter((m) => Number.isFinite(m?.time) && m.time >= 0 && typeof m.title === 'string');
+    if (marks.length) out[key] = mergeMarks(marks);
+  }
+  return out;
+}
+
 // ---------- Nghe tiếp, trộn bài, lặp lại ----------
 /** Trộn ngẫu nhiên (Fisher-Yates), không đổi danh sách gốc. */
 export function shuffled(list, random = Math.random) {

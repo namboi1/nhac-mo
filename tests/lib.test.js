@@ -121,3 +121,24 @@ test('nghe tiếp: đúng bài, đúng vị trí, bỏ bài đã xóa', () => {
   assert.equal(lib.parseSession('{hỏng', null), null);
   assert.equal(lib.parseSession(null, null), null);
 });
+
+test('đọc danh sách mốc được dán vào', () => {
+  const text = ['Danh sách bài', '0:00 Mở đầu', '2. 03:45 - Bài Hai (Remix)', '[1:02:10] 第三首', '4) Bài Bốn 1:05:00', '10:00 - 12:30 | Bài Năm', '59:59'].join('\n');
+  assert.deepEqual(lib.parseMarkList(text), [
+    { time: 0, title: 'Mở đầu' }, { time: 225, title: 'Bài Hai (Remix)' }, { time: 600, title: 'Bài Năm' },
+    { time: 3599, title: 'Mốc 6' }, { time: 3730, title: '第三首' }, { time: 3900, title: 'Bài Bốn' },
+  ]);
+  assert.deepEqual(lib.parseMarkList('không có thời gian'), []);
+});
+
+test('mốc: đọc giờ, tìm mốc đang phát, bỏ dữ liệu hỏng', () => {
+  assert.equal(lib.parseClock('1:02:30'), 3750);
+  assert.equal(lib.parseClock('66:16'), 3976);
+  assert.equal(lib.parseClock('12:75'), null);
+  assert.equal(lib.parseClock('abc'), null);
+  const marks = [{ time: 10, title: 'a' }, { time: 20, title: 'b' }];
+  assert.deepEqual([5, 10, 19, 25].map((t) => lib.markIndexAt(marks, t)), [-1, 0, 0, 1]);
+  assert.deepEqual(lib.mergeMarks(marks, { time: 20, title: 'c' }).map((m) => m.title), ['a', 'c']);
+  assert.deepEqual(lib.parseMarks('{"k":[{"time":5,"title":"x"},{"time":"y"}],"z":3}'), { k: [{ time: 5, title: 'x' }] });
+  assert.deepEqual(lib.parseMarks('{hỏng'), {});
+});
