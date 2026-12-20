@@ -18,7 +18,7 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 | `index.html` | Khung trang, trình phát, hộp chọn danh sách |
 | `style.css` | Màu sắc, bố cục, chế độ sáng và tối |
 | `lib.js` | Tạo địa chỉ tìm kiếm, đọc dữ liệu, giấy phép |
-| `player.js` | Hàng đợi, chuyển bài, nút trên màn hình khóa |
+| `player.js` | Hàng đợi, chuyển bài, trộn, lặp, nghe tiếp, nút trên màn hình khóa |
 | `local.js` | Nhạc của tôi: lưu file trên máy bằng IndexedDB |
 | `image.js` | Thu nhỏ ảnh đại diện thành ảnh vuông |
 | `equalizer.js` | Chỉnh âm trầm, trung, cao bằng Web Audio |

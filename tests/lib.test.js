@@ -97,3 +97,27 @@ test('thiết lập chỉnh âm: mặc định tắt, giới hạn giá trị, b
   assert.equal(lib.eqPreamp({ bass: 6, mid: 2, treble: 0 }), -6);
   assert.equal(lib.eqPreamp({ bass: -6, mid: 0, treble: -3 }), 0);
 });
+
+test('trộn bài giữ đủ bài và không đổi danh sách gốc', () => {
+  const list = [1, 2, 3, 4, 5];
+  const out = lib.shuffled(list, () => 0);
+  assert.notDeepEqual(out, list);
+  assert.deepEqual([...out].sort(), list);
+  assert.deepEqual(list, [1, 2, 3, 4, 5]);
+  assert.deepEqual(lib.parseMode('{"shuffle":1,"repeat":"x"}'), { shuffle: false, repeat: 'off' });
+});
+
+test('nghe tiếp: đúng bài, đúng vị trí, bỏ bài đã xóa', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((k) => ({ key: `local:${k}`, title: k }));
+  const queue = JSON.stringify({ tracks: [a, b, c], order: [2, 0, 1], index: 2 });
+  const at = (time) => JSON.stringify({ key: b.key, time, duration: 100 });
+  assert.deepEqual(lib.parseSession(queue, at(40)), { tracks: [a, b, c], order: [2, 0, 1], index: 2, time: 40, duration: 100 });
+  const withoutA = lib.parseSession(queue, at(40), (t) => t.key !== a.key);
+  assert.deepEqual(withoutA.order.map((n) => withoutA.tracks[n].title), ['c', 'b']);
+  assert.equal(withoutA.index, 1);
+  assert.equal(lib.parseSession(queue, at(98)).time, 0);
+  assert.equal(lib.parseSession(queue, JSON.stringify({ key: 'local:khac', time: 40 })).time, 0);
+  assert.equal(lib.parseSession(queue, at(1), (t) => t.key !== b.key), null);
+  assert.equal(lib.parseSession('{hỏng', null), null);
+  assert.equal(lib.parseSession(null, null), null);
+});

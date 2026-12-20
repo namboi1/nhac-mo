@@ -1,4 +1,4 @@
-import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
 import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
 import { createEqualizer } from './equalizer.js';
@@ -9,6 +9,9 @@ const view = $('view');
 const audio = $('audio');
 const DEFAULT_COVER = 'icon-192.png';
 const EQ_STORE = 'nhac-mo.eq';
+const MODE_STORE = 'nhac-mo.mode';
+const QUEUE_STORE = 'nhac-mo.queue';
+const POSITION_STORE = 'nhac-mo.position';
 const STORE = 'nhac-mo.playlists';
 const GENRES = [['', 'Nghe nhiều'], ['ambient', 'Ambient'], ['jazz', 'Jazz'], ['piano', 'Piano'],
   ['lofi', 'Lo-fi'], ['rock', 'Rock'], ['folk', 'Folk'], ['techno', 'Techno']];
@@ -29,6 +32,10 @@ const ICONS = {
   next: 'M5 4v16l11-8zM17 4h3v16h-3z', prev: 'M19 4v16L8 12zM4 4h3v16H4z',
   down: 'M5.6 8 12 14.4 18.4 8l1.6 1.6-8 8-8-8z',
   eq: 'M6 3h2v6H6zM4 10h6v2H4zM6 13h2v8H6zM16 3h2v10h-2zM14 14h6v2h-6zM16 17h2v4h-2z',
+  shuffle: 'M3 6h3.6l9 10H18v-3l4 4-4 4v-3h-3.3l-9-10H3zM18 3l4 4-4 4V8h-2.4l-2.2 2.5-1.4-1.5L14.7 6H18zM3 16h2.7l2.2-2.5 1.4 1.500L6.600 18H3z',
+  repeat: 'M7 5h10V2l4 4-4 4V7H7v4H5V7a2 2 0 0 1 2-2zM17 19H7v3l-4-4 4-4v3h10v-4h2v4a2 2 0 0 1-2 2z',
+  back15: 'M12 4a8.5 8.5 0 1 1-8.5 8.5M12 1 8.5 4 12 7',
+  skip15: 'M12 4a8.5 8.5 0 1 0 8.5 8.5M12 1l3.5 3-3.5 3',
   edit: 'M4 16.5V20h3.5L18 9.5 14.5 6zM15.9 4.6l1.5-1.5 3.5 3.5-1.5 1.5z',
   add: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z', remove: 'M5 11h14v2H5z',
 };
@@ -41,6 +48,14 @@ function setIcon(button, name) {
   const path = document.createElementNS(svg.namespaceURI, 'path');
   path.setAttribute('d', ICONS[name]);
   svg.append(path);
+  if (name.endsWith('15')) {
+    svg.setAttribute('class', 'line');
+    const label = document.createElementNS(svg.namespaceURI, 'text');
+    label.setAttribute('x', '12');
+    label.setAttribute('y', '15.2');
+    label.textContent = '15';
+    svg.append(label);
+  }
   button.replaceChildren(svg);
 }
 function iconButton(name, label, onclick) {
@@ -93,12 +108,35 @@ $('picker').addEventListener('close', () => { if (location.hash.startsWith('#/li
 // ---------- Trình phát ----------
 let eq = parseEq(readSaved(EQ_STORE));
 const player = createPlayer(audio, {
-  onChange: renderPlayer, onError: toast, onTime: renderTime,
+  onChange: () => { renderPlayer(); savePosition(); }, onError: toast,
+  onTime: () => { renderTime(); if (Math.abs(player.time() - savedTime) >= 5) savePosition(); },
+  onQueue: saveQueue, mode: parseMode(readSaved(MODE_STORE)),
   onStart: () => { if (eq.on) resumeEq(); },
   getUrl: (t) => (isLocal(t) ? localUrl(t.key) : t.url),
   getCover: trackCover,
 });
 let seeking = false;
+
+// ---------- Nhớ chỗ đang nghe ----------
+let savedTime = 0;
+function store(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* vẫn nghe được, chỉ không nhớ cho lần sau */ }
+}
+function saveQueue() { store(QUEUE_STORE, player.snapshot()); }
+function savePosition() {
+  const track = player.current();
+  if (!track) return;
+  savedTime = player.time();
+  store(POSITION_STORE, { key: track.key, time: savedTime, duration: player.duration() });
+}
+addEventListener('pagehide', savePosition);
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePosition(); });
+function restoreSession() {
+  if (player.current()) return; // người dùng đã bấm phát bài khác
+  const mine = new Set(localTracks().map((t) => t.key));
+  const session = parseSession(readSaved(QUEUE_STORE), readSaved(POSITION_STORE), (t) => !isLocal(t) || mine.has(t.key));
+  if (session) player.restore(session);
+}
 
 function trackCover(track) { return isLocal(track) ? localCoverUrl(track.key) ?? DEFAULT_COVER : coverUrl(track.albumId); }
 
@@ -116,6 +154,11 @@ function renderPlayer() {
   if ($('player-bg').getAttribute('src') !== art) $('player-bg').src = art;
   $('player-album').textContent = track.album;
   $('player').classList.toggle('paused', !player.playing());
+  const { shuffle, repeat } = player.mode();
+  $('shuffle').classList.toggle('on', shuffle);
+  $('shuffle').setAttribute('aria-pressed', shuffle);
+  $('repeat').classList.toggle('on', repeat !== 'off');
+  $('repeat-label').textContent = { off: 'Lặp lại', all: 'Lặp tất cả', one: 'Lặp một bài' }[repeat];
   $('player-edit').hidden = !isLocal(track);
   $('player-credit').hidden = isLocal(track);
   if (!isLocal(track)) {
@@ -149,6 +192,15 @@ setIcon($('player-close'), 'down'); setIcon($('player-add'), 'add'); setIcon($('
 $('play').onclick = $('mini-play').onclick = player.toggle;
 $('next').onclick = $('mini-next').onclick = player.next;
 $('prev').onclick = player.prev;
+setIcon($('back15'), 'back15'); setIcon($('skip15'), 'skip15');
+setIcon($('shuffle-icon'), 'shuffle'); setIcon($('repeat-icon'), 'repeat');
+$('back15').onclick = () => player.skip(-15);
+$('skip15').onclick = () => player.skip(15);
+$('shuffle').onclick = () => { player.setShuffle(!player.mode().shuffle); store(MODE_STORE, player.mode()); };
+$('repeat').onclick = () => {
+  player.setRepeat(REPEATS[(REPEATS.indexOf(player.mode().repeat) + 1) % REPEATS.length]);
+  store(MODE_STORE, player.mode());
+};
 $('mini-open').onclick = () => $('player').showModal();
 $('player-close').onclick = () => $('player').close();
 $('player-add').onclick = () => openPicker(player.current());
@@ -181,8 +233,9 @@ function setEq(change) {
 function renderEq() {
   $('eq-on').checked = eq.on;
   $('eq-controls').disabled = !eq.on;
-  $('player-eq-label').textContent = eq.on ? 'Chỉnh âm: bật' : 'Chỉnh âm';
+  $('player-eq-label').textContent = 'Chỉnh âm';
   $('player-eq').classList.toggle('on', eq.on);
+  $('player-eq').setAttribute('aria-pressed', eq.on);
   for (const band of EQ_BANDS) {
     $(`eq-${band}`).value = eq[band];
     $(`eq-${band}-value`).textContent = `${eq[band] > 0 ? '+' : ''}${eq[band]} dB`;
@@ -337,7 +390,7 @@ async function showAlbum(id, signal) {
     view.replaceChildren(back,
       el('div', { className: 'head' }, cover(album.id), el('div', {}, el('h1', {}, album.title), el('p', { className: 'muted' }, album.artist),
         el('a', { href: album.license.url, target: '_blank', rel: 'noopener' }, album.license.name))),
-      tracks.length ? el('div', { className: 'actions' }, el('button', { onclick: () => player.play(tracks, 0) }, 'Phát tất cả')) : note('Album này không có bài MP3 nào nghe được.'),
+      tracks.length ? el('div', { className: 'actions' }, el('button', { onclick: () => player.playAll(tracks) }, 'Phát tất cả')) : note('Album này không có bài MP3 nào nghe được.'),
       el('ul', {}, ...tracks.map((t, i) => trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t))))));
     renderPlayer();
   } catch (e) {
@@ -357,7 +410,7 @@ function showList(id) {
   if (!list) { location.replace('#/lists'); return; }
   view.replaceChildren(el('a', { className: 'back', href: '#/lists' }, 'Tất cả danh sách'), el('h1', {}, list.name),
     el('div', { className: 'actions' },
-      el('button', { disabled: !list.tracks.length, onclick: () => player.play(list.tracks, 0) }, 'Phát tất cả'),
+      el('button', { disabled: !list.tracks.length, onclick: () => player.playAll(list.tracks) }, 'Phát tất cả'),
       el('button', { className: 'quiet', onclick: () => {
         if (!confirm(`Xóa danh sách “${list.name}”?`)) return;
         playlists = playlists.filter((p) => p !== list);
@@ -390,7 +443,7 @@ function showMine() {
   };
   view.replaceChildren(el('h1', {}, 'Nhạc của tôi'),
     el('div', { className: 'actions' }, addButton, input,
-      tracks.length ? el('button', { className: 'quiet', onclick: () => player.play(tracks, 0) }, 'Phát tất cả') : null),
+      tracks.length ? el('button', { className: 'quiet', onclick: () => player.playAll(tracks) }, 'Phát tất cả') : null),
     tracks.length ? el('ul', {}, ...tracks.map((t, i) => {
       const row = trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t)));
       row.append(iconButton('edit', `Sửa ${t.title}`, () => openEditor(t)));
@@ -420,6 +473,7 @@ function route() {
 addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
 route();
 loadLocal().then(refreshLocal)
-  .catch((e) => console.warn('Không đọc được nhạc đã lưu', e));
+  .catch((e) => console.warn('Không đọc được nhạc đã lưu', e))
+  .then(restoreSession);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Không bật được chế độ mở offline', e));

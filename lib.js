@@ -158,6 +158,49 @@ export function parseFileName(name) {
     : { artist: 'Nhạc của tôi', title: clean || 'Không tên' };
 }
 
+// ---------- Nghe tiếp, trộn bài, lặp lại ----------
+/** Trộn ngẫu nhiên (Fisher-Yates), không đổi danh sách gốc. */
+export function shuffled(list, random = Math.random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export const REPEATS = ['off', 'all', 'one'];
+export function parseMode(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { /* dùng mặc định */ }
+  return { shuffle: data?.shuffle === true, repeat: REPEATS.includes(data?.repeat) ? data.repeat : 'off' };
+}
+
+const isTrack = (t) => Boolean(t?.key && t.title && (isLocal(t) || t.url?.startsWith(`${ARCHIVE}/`)));
+
+/** Ghép hàng đợi và vị trí đã lưu. Trả về null nếu không có gì dùng được. */
+export function parseSession(queueText, positionText, exists = () => true) {
+  let saved;
+  let position;
+  try { saved = JSON.parse(queueText); } catch { return null; }
+  try { position = JSON.parse(positionText); } catch { /* nghe từ đầu bài */ }
+  if (!Array.isArray(saved?.tracks) || !Array.isArray(saved.order)) return null;
+  const usable = (t) => isTrack(t) && exists(t);
+  const current = saved.tracks[saved.order[saved.index]];
+  if (!usable(current)) return null;
+  const tracks = saved.tracks.filter(usable);
+  // Bỏ bài đã mất và số lặp lại, rồi đổi sang vị trí trong danh sách mới.
+  const order = [...new Set(saved.order)].map((n) => tracks.indexOf(saved.tracks[n])).filter((n) => n >= 0);
+  const number = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  const same = position?.key === current.key;
+  const duration = same ? number(position.duration) : 0;
+  const time = same ? number(position.time) : 0;
+  return {
+    tracks, order, index: order.indexOf(tracks.indexOf(current)), duration,
+    time: duration && time > duration - 5 ? 0 : time, // đã nghe hết thì bắt đầu lại
+  };
+}
+
 /** Đọc danh sách phát đã lưu, bỏ qua dữ liệu hỏng. */
 export function parsePlaylists(text) {
   try {
@@ -165,7 +208,7 @@ export function parsePlaylists(text) {
     if (!Array.isArray(data)) return [];
     return data
       .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks))
-      .map((p) => ({ ...p, tracks: p.tracks.filter((t) => t?.key && t.title && (isLocal(t) || t.url?.startsWith(`${ARCHIVE}/`))) }));
+      .map((p) => ({ ...p, tracks: p.tracks.filter(isTrack) }));
   } catch {
     return [];
   }
