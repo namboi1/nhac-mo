@@ -1,0 +1,245 @@
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, PAGE_SIZE } from './lib.js';
+import { createPlayer } from './player.js';
+
+const $ = (id) => document.getElementById(id);
+const view = $('view');
+const audio = $('audio');
+const STORE = 'nhac-mo.playlists';
+const GENRES = [['', 'Nghe nhiều'], ['ambient', 'Ambient'], ['jazz', 'Jazz'], ['piano', 'Piano'],
+  ['lofi', 'Lo-fi'], ['rock', 'Rock'], ['folk', 'Folk'], ['techno', 'Techno']];
+
+/** Tạo phần tử. Chữ luôn được gán dạng văn bản, không bao giờ là HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
+    if (k in node) node[k] = v; else node.setAttribute(k, v);
+  }
+  node.append(...children.filter((c) => c != null));
+  return node;
+}
+
+const ICONS = {
+  play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
+  next: 'M5 4v16l11-8zM17 4h3v16h-3z', prev: 'M19 4v16L8 12zM4 4h3v16H4z',
+  add: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z', remove: 'M5 11h14v2H5z',
+};
+function setIcon(button, name) {
+  if (button.dataset.icon === name) return;
+  button.dataset.icon = name;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  button.replaceChildren(svg);
+}
+function iconButton(name, label, onclick) {
+  const b = el('button', { className: 'icon', 'aria-label': label, onclick });
+  setIcon(b, name);
+  return b;
+}
+
+let toastTimer;
+function toast(message) {
+  // Hộp thoại đang mở nằm trên mọi thứ, nên đưa thông báo vào trong nó.
+  const host = [...document.querySelectorAll('dialog[open]')].pop() ?? document.body;
+  if ($('toast').parentNode !== host) host.append($('toast'));
+  $('toast').textContent = message;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500);
+}
+
+// ---------- Danh sách phát ----------
+function readSaved() { try { return localStorage.getItem(STORE); } catch { return null; } }
+let playlists = parsePlaylists(readSaved());
+function savePlaylists() {
+  try { localStorage.setItem(STORE, JSON.stringify(playlists)); return true; }
+  catch { toast('Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn'); return false; }
+}
+
+function openPicker(track) {
+  const add = (list) => {
+    if (list.tracks.some((t) => t.key === track.key)) toast(`Bài này đã có trong “${list.name}”`);
+    else { list.tracks.push(track); if (savePlaylists()) toast(`Đã thêm vào “${list.name}”`); }
+  };
+  $('picker-lists').replaceChildren(...playlists.map((list) =>
+    el('button', { className: 'pick', onclick: () => { $('picker').close(); add(list); } }, `${list.name} (${list.tracks.length})`)));
+  $('picker-name').value = '';
+  $('picker-form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = $('picker-name').value.trim();
+    if (!name) return;
+    const list = { id: `${Date.now()}`, name, tracks: [] };
+    playlists.push(list);
+    $('picker').close();
+    add(list);
+  };
+  $('picker').showModal();
+}
+$('picker-close').onclick = () => $('picker').close();
+$('picker').addEventListener('close', () => { if (location.hash.startsWith('#/list')) route(); });
+
+// ---------- Trình phát ----------
+const player = createPlayer(audio, { onChange: renderPlayer, onError: toast });
+let seeking = false;
+
+function renderPlayer() {
+  const track = player.current();
+  $('mini').hidden = !track;
+  if (!track) return;
+  for (const where of ['mini', 'player']) {
+    $(`${where}-title`).textContent = track.title;
+    $(`${where}-artist`).textContent = track.artist;
+    const src = coverUrl(track.albumId);
+    if ($(`${where}-cover`).src !== src) $(`${where}-cover`).src = src;
+  }
+  $('player-license').textContent = track.license?.name ?? 'Xem trang gốc';
+  $('player-license').href = track.license?.url ?? pageUrl(track.albumId);
+  $('player-source').href = pageUrl(track.albumId);
+  for (const id of ['play', 'mini-play']) {
+    setIcon($(id), player.playing() ? 'pause' : 'play');
+    $(id).setAttribute('aria-label', player.playing() ? 'Tạm dừng' : 'Phát');
+  }
+  $('next').disabled = $('mini-next').disabled = !player.hasNext();
+  for (const row of view.querySelectorAll('[data-key]')) row.classList.toggle('playing', row.dataset.key === track.key);
+  renderTime();
+}
+function renderTime() {
+  const total = player.duration();
+  $('time-total').textContent = formatTime(total);
+  $('mini-bar').style.transform = `scaleX(${total ? Math.min(audio.currentTime / total, 1) : 0})`;
+  if (seeking) return;
+  $('seek').max = Math.max(total, 1);
+  $('seek').value = audio.currentTime;
+  $('time-now').textContent = formatTime(audio.currentTime);
+}
+audio.addEventListener('timeupdate', renderTime);
+$('seek').oninput = () => { seeking = true; $('time-now').textContent = formatTime(+$('seek').value); };
+$('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
+setIcon($('prev'), 'prev'); setIcon($('next'), 'next'); setIcon($('mini-next'), 'next');
+$('play').onclick = $('mini-play').onclick = player.toggle;
+$('next').onclick = $('mini-next').onclick = player.next;
+$('prev').onclick = player.prev;
+$('mini-open').onclick = () => $('player').showModal();
+$('player-close').onclick = () => $('player').close();
+$('player-add').onclick = () => openPicker(player.current());
+
+// ---------- Các màn hình ----------
+const cover = (id) => el('img', { className: 'cover', alt: '', loading: 'lazy', src: coverUrl(id) });
+const text = (title, sub) => el('span', { className: 'text' }, el('b', {}, title), el('small', {}, sub));
+const note = (message, retry) => el('div', { className: 'note' }, el('p', {}, message),
+  retry ? el('button', { onclick: retry }, 'Thử lại') : null);
+
+function trackRow(track, i, tracks, action) {
+  const row = el('li', { className: 'row' },
+    el('button', { className: 'open', onclick: () => player.play(tracks, i) },
+      text(track.title, track.artist), el('time', {}, track.length ? formatTime(track.length) : '')),
+    action);
+  row.dataset.key = track.key;
+  return row;
+}
+
+async function getJson(url, signal) {
+  const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+  if (!res.ok) throw new Error(`Máy chủ báo lỗi ${res.status}`);
+  return res.json();
+}
+const explain = (e) => (e.name === 'TimeoutError' ? 'Internet Archive phản hồi quá lâu.'
+  : e instanceof TypeError ? 'Không kết nối được. Kiểm tra mạng của bạn.' : `${e.message}.`);
+
+function showSearch(query, signal) {
+  const input = el('input', { type: 'search', value: query, placeholder: 'Tên bài, nghệ sĩ, thể loại', 'aria-label': 'Tìm nhạc', enterKeyHint: 'search' });
+  const form = el('form', {}, input, el('button', {}, 'Tìm'));
+  form.onsubmit = (e) => { e.preventDefault(); input.blur(); location.hash = `#/search/${encodeURIComponent(input.value.trim())}`; };
+  const genres = el('div', { className: 'genres' }, ...GENRES.map(([q, name]) =>
+    el('a', { href: `#/search/${q}`, 'aria-current': q === query ? 'true' : null }, name)));
+  const list = el('ul');
+  const status = el('div');
+  view.replaceChildren(el('h1', {}, 'Nhạc Mở'), form, genres, list, status);
+
+  let page = 1;
+  async function load() {
+    status.replaceChildren(note('Đang tìm…'));
+    try {
+      const { albums, total } = parseSearch(await getJson(buildSearchUrl(query, page), signal));
+      if (signal.aborted) return;
+      list.append(...albums.map((a) => el('li', { className: 'row' },
+        el('a', { href: `#/album/${encodeURIComponent(a.id)}` }, cover(a.id), text(a.title, `${a.artist}, ${a.license.name}`)))));
+      const more = page * PAGE_SIZE < total;
+      page += 1;
+      status.replaceChildren(...(more ? [el('button', { className: 'more', onclick: load }, 'Xem thêm')]
+        : list.children.length ? [] : [note('Không tìm thấy. Thử từ khóa tiếng Anh hoặc tên thể loại.')]));
+    } catch (e) {
+      if (!signal.aborted) status.replaceChildren(note(explain(e), load));
+    }
+  }
+  return load();
+}
+
+async function showAlbum(id, signal) {
+  const back = el('a', { className: 'back', href: '#/', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, 'Quay lại');
+  view.replaceChildren(back, note('Đang mở album…'));
+  try {
+    const album = parseAlbum(await getJson(`https://archive.org/metadata/${encodeURIComponent(id)}`, signal));
+    if (signal.aborted) return;
+    const { tracks } = album;
+    view.replaceChildren(back,
+      el('div', { className: 'head' }, cover(album.id), el('div', {}, el('h1', {}, album.title), el('p', { className: 'muted' }, album.artist),
+        el('a', { href: album.license.url, target: '_blank', rel: 'noopener' }, album.license.name))),
+      tracks.length ? el('div', { className: 'actions' }, el('button', { onclick: () => player.play(tracks, 0) }, 'Phát tất cả')) : note('Album này không có bài MP3 nào nghe được.'),
+      el('ul', {}, ...tracks.map((t, i) => trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t))))));
+    renderPlayer();
+  } catch (e) {
+    if (!signal.aborted) view.replaceChildren(back, note(explain(e), route));
+  }
+}
+
+function showLists() {
+  view.replaceChildren(el('h1', {}, 'Danh sách phát'),
+    playlists.length ? el('ul', {}, ...playlists.map((p) => el('li', { className: 'row' },
+      el('a', { href: `#/list/${p.id}` }, text(p.name, `${p.tracks.length} bài`)))))
+      : note('Chưa có danh sách nào. Mở một album rồi bấm dấu cộng cạnh bài hát để tạo.'));
+}
+
+function showList(id) {
+  const list = playlists.find((p) => p.id === id);
+  if (!list) { location.replace('#/lists'); return; }
+  view.replaceChildren(el('a', { className: 'back', href: '#/lists' }, 'Tất cả danh sách'), el('h1', {}, list.name),
+    el('div', { className: 'actions' },
+      el('button', { disabled: !list.tracks.length, onclick: () => player.play(list.tracks, 0) }, 'Phát tất cả'),
+      el('button', { className: 'quiet', onclick: () => {
+        if (!confirm(`Xóa danh sách “${list.name}”?`)) return;
+        playlists = playlists.filter((p) => p !== list);
+        savePlaylists();
+        location.replace('#/lists');
+      } }, 'Xóa danh sách')),
+    list.tracks.length ? el('ul', {}, ...list.tracks.map((t, i) => trackRow(t, i, list.tracks,
+      iconButton('remove', `Bỏ ${t.title} khỏi danh sách`, () => { list.tracks.splice(i, 1); savePlaylists(); showList(id); }))))
+      : note('Danh sách này chưa có bài nào.'));
+  renderPlayer();
+}
+
+// ---------- Điều hướng ----------
+let pending;
+function route() {
+  pending?.abort();
+  pending = new AbortController();
+  const [, name = '', rest = ''] = location.hash.match(/^#\/([^/]*)\/?(.*)$/) ?? [];
+  let arg = rest;
+  try { arg = decodeURIComponent(rest); } catch { /* địa chỉ hỏng: dùng nguyên văn */ }
+  const inLists = name.startsWith('list');
+  document.querySelectorAll('.dock nav a').forEach((a, i) => {
+    if (inLists === (i === 1)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  if (name === 'album') showAlbum(arg, pending.signal);
+  else if (name === 'lists') showLists();
+  else if (name === 'list') showList(arg);
+  else showSearch(name === 'search' ? arg : '', pending.signal);
+}
+addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
+route();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Không bật được chế độ mở offline', e));

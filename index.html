@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nhạc Mở</title>
+  <meta name="description" content="Nghe nhạc giấy phép Creative Commons từ Internet Archive">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171a18" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Nhạc Mở">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="view"></main>
+
+  <footer class="dock">
+    <div id="mini" class="mini" hidden>
+      <button id="mini-open" class="mini-open" aria-label="Mở trình phát">
+        <img id="mini-cover" class="cover" alt="">
+        <span class="text"><b id="mini-title"></b><small id="mini-artist"></small></span>
+      </button>
+      <button id="mini-play" class="icon" aria-label="Phát"></button>
+      <button id="mini-next" class="icon" aria-label="Bài tiếp"></button>
+      <span id="mini-bar" class="mini-bar"></span>
+    </div>
+    <nav>
+      <a href="#/">Tìm nhạc</a>
+      <a href="#/lists">Danh sách phát</a>
+    </nav>
+  </footer>
+
+  <dialog id="player" class="player" aria-label="Trình phát">
+    <button id="player-close" class="quiet">Đóng</button>
+    <img id="player-cover" class="cover" alt="">
+    <h2 id="player-title"></h2>
+    <p id="player-artist" class="muted"></p>
+    <input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="Vị trí trong bài">
+    <div class="times"><span id="time-now">0:00</span><span id="time-total">0:00</span></div>
+    <div class="controls">
+      <button id="prev" class="icon" aria-label="Bài trước"></button>
+      <button id="play" class="icon main" aria-label="Phát"></button>
+      <button id="next" class="icon" aria-label="Bài tiếp"></button>
+    </div>
+    <button id="player-add" class="wide">Thêm vào danh sách phát</button>
+    <p class="credit">
+      Giấy phép <a id="player-license" target="_blank" rel="noopener"></a><br>
+      <a id="player-source" target="_blank" rel="noopener">Xem trang gốc trên Internet Archive</a>
+    </p>
+  </dialog>
+
+  <dialog id="picker" class="picker" aria-label="Chọn danh sách phát">
+    <h2>Thêm vào danh sách</h2>
+    <div id="picker-lists"></div>
+    <form id="picker-form">
+      <input id="picker-name" maxlength="60" placeholder="Tên danh sách mới" aria-label="Tên danh sách mới" required>
+      <button>Tạo</button>
+    </form>
+    <button id="picker-close" class="quiet">Hủy</button>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <audio id="audio" preload="auto"></audio>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

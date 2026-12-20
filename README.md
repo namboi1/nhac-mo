@@ -1,0 +1,34 @@
+# Nhạc Mở
+
+Web app nghe nhạc giấy phép Creative Commons từ Internet Archive. Viết bằng HTML, CSS và JavaScript thuần, không cần cài thư viện.
+
+## Mở trên iPhone
+
+1. Mở Safari và vào https://namboi1.github.io/nhac-mo/
+2. Bấm Chia sẻ, chọn **Thêm vào MH chính**.
+
+## Chạy thử trên máy tính
+
+Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồi mở http://localhost:8321
+
+## Các file
+
+| File | Việc |
+|---|---|
+| `index.html` | Khung trang, trình phát, hộp chọn danh sách |
+| `style.css` | Màu sắc, bố cục, chế độ sáng và tối |
+| `lib.js` | Tạo địa chỉ tìm kiếm, đọc dữ liệu, giấy phép |
+| `player.js` | Hàng đợi, chuyển bài, nút trên màn hình khóa |
+| `app.js` | Các màn hình và danh sách phát |
+| `sw.js` | Lưu giao diện để mở khi mất mạng |
+| `tools/make_icons.py` | Vẽ biểu tượng: `python tools/make_icons.py .` |
+
+Danh sách phát lưu trong trình duyệt của từng máy (`localStorage`, khóa `nhac-mo.playlists`).
+
+## Kiểm thử
+
+`npm test`
+
+## Giấy phép nhạc
+
+Mỗi bài có giấy phép riêng, hiện trong trình phát. Nhiều bài có ký hiệu NC, tức là không được dùng cho mục đích thương mại.
