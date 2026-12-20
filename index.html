@@ -47,6 +47,7 @@
       <button id="next" class="icon" aria-label="Bài tiếp"></button>
     </div>
     <button id="player-add" class="wide">Thêm vào danh sách phát</button>
+    <button id="player-edit" class="quiet center" hidden>Sửa tên và ảnh</button>
     <p id="player-credit" class="credit">
       Giấy phép <a id="player-license" target="_blank" rel="noopener"></a><br>
       <a id="player-source" target="_blank" rel="noopener">Xem trang gốc trên Internet Archive</a>
@@ -61,6 +62,27 @@
       <button>Tạo</button>
     </form>
     <button id="picker-close" class="quiet">Hủy</button>
+  </dialog>
+
+  <dialog id="editor" class="picker" aria-label="Sửa bài hát">
+    <h2>Sửa bài hát</h2>
+    <form id="edit-form" class="edit">
+      <div class="edit-cover">
+        <img id="edit-cover" class="cover" alt="Ảnh đại diện">
+        <div>
+          <button type="button" id="edit-pick" class="quiet">Chọn ảnh</button>
+          <button type="button" id="edit-reset" class="quiet">Bỏ ảnh</button>
+        </div>
+        <input id="edit-file" type="file" accept="image/*" hidden>
+      </div>
+      <label>Tên bài <input id="edit-title" maxlength="200" required></label>
+      <label>Ca sĩ <input id="edit-artist" maxlength="200"></label>
+      <button id="edit-save">Lưu</button>
+    </form>
+    <div class="edit-foot">
+      <button id="edit-close" class="quiet">Hủy</button>
+      <button id="edit-delete" class="quiet danger">Xóa khỏi app</button>
+    </div>
   </dialog>
 
   <div id="toast" role="status"></div>

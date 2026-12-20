@@ -20,6 +20,7 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 | `lib.js` | Tạo địa chỉ tìm kiếm, đọc dữ liệu, giấy phép |
 | `player.js` | Hàng đợi, chuyển bài, nút trên màn hình khóa |
 | `local.js` | Nhạc của tôi: lưu file trên máy bằng IndexedDB |
+| `image.js` | Thu nhỏ ảnh đại diện thành ảnh vuông |
 | `app.js` | Các màn hình và danh sách phát |
 | `sw.js` | Lưu giao diện để mở khi mất mạng |
 | `tools/make_icons.py` | Vẽ biểu tượng: `python tools/make_icons.py .` |

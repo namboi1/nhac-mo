@@ -1,10 +1,12 @@
 import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
-import { loadLocal, localTracks, addFiles, removeLocal, localUrl } from './local.js';
+import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
+import { squareImage } from './image.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
 const audio = $('audio');
+const DEFAULT_COVER = 'icon-192.png';
 const STORE = 'nhac-mo.playlists';
 const GENRES = [['', 'Nghe nhiều'], ['ambient', 'Ambient'], ['jazz', 'Jazz'], ['piano', 'Piano'],
   ['lofi', 'Lo-fi'], ['rock', 'Rock'], ['folk', 'Folk'], ['techno', 'Techno']];
@@ -23,6 +25,7 @@ function el(tag, props = {}, ...children) {
 const ICONS = {
   play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   next: 'M5 4v16l11-8zM17 4h3v16h-3z', prev: 'M19 4v16L8 12zM4 4h3v16H4z',
+  edit: 'M4 16.5V20h3.5L18 9.5 14.5 6zM15.9 4.6l1.5-1.5 3.5 3.5-1.5 1.5z',
   add: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z', remove: 'M5 11h14v2H5z',
 };
 function setIcon(button, name) {
@@ -91,7 +94,7 @@ const player = createPlayer(audio, {
 });
 let seeking = false;
 
-function trackCover(track) { return isLocal(track) ? 'icon-192.png' : coverUrl(track.albumId); }
+function trackCover(track) { return isLocal(track) ? localCoverUrl(track.key) ?? DEFAULT_COVER : coverUrl(track.albumId); }
 
 function renderPlayer() {
   const track = player.current();
@@ -103,6 +106,7 @@ function renderPlayer() {
     const src = trackCover(track);
     if ($(`${where}-cover`).getAttribute('src') !== src) $(`${where}-cover`).src = src;
   }
+  $('player-edit').hidden = !isLocal(track);
   $('player-credit').hidden = isLocal(track);
   if (!isLocal(track)) {
     $('player-license').textContent = track.license?.name ?? 'Xem trang gốc';
@@ -136,6 +140,80 @@ $('prev').onclick = player.prev;
 $('mini-open').onclick = () => $('player').showModal();
 $('player-close').onclick = () => $('player').close();
 $('player-add').onclick = () => openPicker(player.current());
+$('player-edit').onclick = () => openEditor(player.current());
+
+// ---------- Sửa tên và ảnh ----------
+let editing; // { key, cover }
+let previewUrl;
+function showPreview(blob) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = blob ? URL.createObjectURL(blob) : null;
+  $('edit-cover').src = previewUrl ?? DEFAULT_COVER;
+  $('edit-reset').hidden = !blob;
+}
+function openEditor(track) {
+  editing = { key: track.key, cover: localCover(track.key) };
+  $('edit-title').value = track.title;
+  $('edit-artist').value = track.artist;
+  $('edit-save').disabled = false;
+  showPreview(editing.cover);
+  $('editor').showModal();
+}
+$('edit-pick').onclick = () => $('edit-file').click();
+$('edit-file').onchange = async () => {
+  const file = $('edit-file').files[0];
+  $('edit-file').value = ''; // để chọn lại đúng ảnh cũ vẫn nhận
+  if (!file) return;
+  const target = editing;
+  $('edit-save').disabled = true;
+  try {
+    const cover = await squareImage(file);
+    if (target !== editing) return;
+    editing.cover = cover;
+    showPreview(cover);
+  } catch { toast('Không đọc được ảnh này, thử ảnh JPG hoặc PNG'); }
+  finally { if (target === editing) $('edit-save').disabled = false; }
+};
+$('edit-reset').onclick = () => { editing.cover = null; showPreview(null); };
+$('edit-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const title = $('edit-title').value.trim();
+  if (!title) { toast('Tên bài không được để trống'); return; }
+  $('edit-save').disabled = true;
+  let track;
+  try {
+    track = await updateLocal(editing.key, { title, artist: $('edit-artist').value.trim() || 'Nhạc của tôi', cover: editing.cover });
+  } catch (err) {
+    $('edit-save').disabled = false;
+    toast(err.name === 'QuotaExceededError' ? 'Máy hết chỗ lưu' : 'Không lưu được, thử lại sau');
+    return;
+  }
+  changePlaylists((tracks) => tracks.map((t) => (t.key === track.key ? track : t)), track.key);
+  player.update(track);
+  $('editor').close();
+  refreshLocal();
+  toast('Đã lưu');
+};
+$('edit-delete').onclick = async () => {
+  const { key } = editing;
+  if (!confirm('Xóa bài này khỏi app? File gốc của bạn không bị ảnh hưởng.')) return;
+  try { await removeLocal(key); } catch { toast('Không xóa được, thử lại sau'); return; }
+  changePlaylists((tracks) => tracks.filter((t) => t.key !== key), key);
+  $('editor').close();
+  refreshLocal();
+};
+$('edit-close').onclick = () => $('editor').close();
+
+/** Áp dụng thay đổi cho mọi danh sách phát có chứa bài này. */
+function changePlaylists(change, key) {
+  if (!playlists.some((p) => p.tracks.some((t) => t.key === key))) return;
+  for (const p of playlists) p.tracks = change(p.tracks);
+  savePlaylists();
+}
+function refreshLocal() {
+  if (/^#\/(mine|list)/.test(location.hash)) route();
+  renderPlayer();
+}
 
 // ---------- Các màn hình ----------
 const cover = (id) => el('img', { className: 'cover', alt: '', loading: 'lazy', src: coverUrl(id) });
@@ -146,6 +224,7 @@ const note = (message, retry) => el('div', { className: 'note' }, el('p', {}, me
 function trackRow(track, i, tracks, action) {
   const row = el('li', { className: 'row' },
     el('button', { className: 'open', onclick: () => player.play(tracks, i) },
+      isLocal(track) ? el('img', { className: 'cover', alt: '', src: trackCover(track) }) : null,
       text(track.title, track.artist), el('time', {}, track.length ? formatTime(track.length) : '')),
     action);
   row.dataset.key = track.key;
@@ -250,21 +329,12 @@ function showMine() {
     toast(message);
     if (view.contains(addButton)) showMine();
   };
-  const remove = async (track) => {
-    if (!confirm(`Xóa “${track.title}” khỏi app? File gốc của bạn không bị ảnh hưởng.`)) return;
-    try { await removeLocal(track.key); } catch { toast('Không xóa được, thử lại sau'); return; }
-    if (playlists.some((p) => p.tracks.some((t) => t.key === track.key))) {
-      for (const p of playlists) p.tracks = p.tracks.filter((t) => t.key !== track.key);
-      savePlaylists();
-    }
-    if (location.hash === '#/mine') showMine();
-  };
   view.replaceChildren(el('h1', {}, 'Nhạc của tôi'),
     el('div', { className: 'actions' }, addButton, input,
       tracks.length ? el('button', { className: 'quiet', onclick: () => player.play(tracks, 0) }, 'Phát tất cả') : null),
     tracks.length ? el('ul', {}, ...tracks.map((t, i) => {
       const row = trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t)));
-      row.append(iconButton('remove', `Xóa ${t.title} khỏi app`, () => remove(t)));
+      row.append(iconButton('edit', `Sửa ${t.title}`, () => openEditor(t)));
       return row;
     })) : note('Chọn file MP3, M4A, AAC, WAV hoặc FLAC có trong ứng dụng Tệp. Nhạc chỉ lưu trên máy này và nghe được khi mất mạng. Hãy giữ lại file gốc vì hệ điều hành có thể xóa dữ liệu của app.'));
   renderPlayer();
@@ -290,7 +360,7 @@ function route() {
 }
 addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
 route();
-loadLocal().then(() => { if (location.hash === '#/mine') showMine(); })
+loadLocal().then(refreshLocal)
   .catch((e) => console.warn('Không đọc được nhạc đã lưu', e));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Không bật được chế độ mở offline', e));

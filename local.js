@@ -6,6 +6,7 @@ import { LOCAL_PREFIX, isAudioFile, audioType, parseFileName } from './lib.js';
 let items = [];
 let dbPromise;
 let lastUrl;
+const coverUrls = new Map();
 
 const done = (request) => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -38,8 +39,10 @@ export const localTracks = () => items.map(toTrack);
 
 export async function loadLocal() {
   const all = await done((await open()).transaction('files').objectStore('files').getAll());
-  items = all.sort((a, b) => a.title.localeCompare(b.title, 'vi', { numeric: true }));
+  items = all;
+  sortItems();
 }
+const sortItems = () => items.sort((a, b) => a.title.localeCompare(b.title, 'vi', { numeric: true }));
 
 /** Thêm từng file. Trả về số bài đã thêm, trùng, sai loại và lỗi nếu phải dừng giữa chừng. */
 export async function addFiles(files) {
@@ -67,6 +70,34 @@ export async function addFiles(files) {
 export async function removeLocal(key) {
   await write((store) => store.delete(key));
   items = items.filter((i) => i.key !== key);
+  forgetCover(key);
+}
+
+/** Đổi tên bài, nghệ sĩ hoặc ảnh. cover: Blob là ảnh mới, null là bỏ ảnh. Trả về bài sau khi sửa. */
+export async function updateLocal(key, { title, artist, cover }) {
+  const old = items.find((i) => i.key === key);
+  if (!old) throw new Error('Bài này không còn trên máy');
+  const item = { ...old, title, artist, cover };
+  await write((store) => store.put(item));
+  items = items.map((i) => (i.key === key ? item : i));
+  sortItems();
+  forgetCover(key);
+  return toTrack(item);
+}
+
+export const localCover = (key) => items.find((i) => i.key === key)?.cover ?? null;
+
+function forgetCover(key) {
+  if (coverUrls.has(key)) URL.revokeObjectURL(coverUrls.get(key));
+  coverUrls.delete(key);
+}
+
+/** Địa chỉ ảnh đại diện, hoặc null nếu bài chưa có ảnh riêng. */
+export function localCoverUrl(key) {
+  const blob = localCover(key);
+  if (!blob) return null;
+  if (!coverUrls.has(key)) coverUrls.set(key, URL.createObjectURL(blob));
+  return coverUrls.get(key);
 }
 
 /** Địa chỉ để phát. Trả về null nếu file không còn trên máy. */

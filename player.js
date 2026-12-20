@@ -17,13 +17,17 @@ export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, 
     if (!url) { fail(); return; }
     audio.src = url;
     start();
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.title, artist: track.artist, album: track.album,
-        artwork: getCover ? [{ src: getCover(track) }] : [],
-      });
-    }
+    showMetadata();
     onChange();
+  }
+
+  function showMetadata() {
+    if (!('mediaSession' in navigator)) return;
+    const track = current();
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title, artist: track.artist, album: track.album,
+      artwork: getCover ? [{ src: getCover(track) }] : [],
+    });
   }
 
   function start() {
@@ -43,6 +47,11 @@ export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, 
     playing: () => !audio.paused,
     duration: () => (Number.isFinite(audio.duration) ? audio.duration : current()?.length || 0),
     play(tracks, i) { queue = [...tracks]; failures = 0; load(i); },
+    /** Cập nhật tên, ảnh của một bài trong hàng đợi mà không ngắt nhạc. */
+    update(track) {
+      queue = queue.map((t) => (t.key === track.key ? track : t));
+      if (current()?.key === track.key) { showMetadata(); onChange(); }
+    },
     toggle() {
       if (!current()) return;
       if (!audio.paused) audio.pause();
