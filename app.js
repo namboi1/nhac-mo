@@ -1,12 +1,14 @@
-import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, PAGE_SIZE } from './lib.js';
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
 import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
+import { createEqualizer } from './equalizer.js';
 import { squareImage } from './image.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
 const audio = $('audio');
 const DEFAULT_COVER = 'icon-192.png';
+const EQ_STORE = 'nhac-mo.eq';
 const STORE = 'nhac-mo.playlists';
 const GENRES = [['', 'Nghe nhiều'], ['ambient', 'Ambient'], ['jazz', 'Jazz'], ['piano', 'Piano'],
   ['lofi', 'Lo-fi'], ['rock', 'Rock'], ['folk', 'Folk'], ['techno', 'Techno']];
@@ -57,8 +59,8 @@ function toast(message) {
 }
 
 // ---------- Danh sách phát ----------
-function readSaved() { try { return localStorage.getItem(STORE); } catch { return null; } }
-let playlists = parsePlaylists(readSaved());
+function readSaved(key) { try { return localStorage.getItem(key); } catch { return null; } }
+let playlists = parsePlaylists(readSaved(STORE));
 function savePlaylists() {
   try { localStorage.setItem(STORE, JSON.stringify(playlists)); return true; }
   catch { toast('Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn'); return false; }
@@ -87,8 +89,10 @@ $('picker-close').onclick = () => $('picker').close();
 $('picker').addEventListener('close', () => { if (location.hash.startsWith('#/list')) route(); });
 
 // ---------- Trình phát ----------
+let eq = parseEq(readSaved(EQ_STORE));
 const player = createPlayer(audio, {
-  onChange: renderPlayer, onError: toast,
+  onChange: renderPlayer, onError: toast, onTime: renderTime,
+  onStart: () => { if (eq.on) resumeEq(); },
   getUrl: (t) => (isLocal(t) ? localUrl(t.key) : t.url),
   getCover: trackCover,
 });
@@ -124,13 +128,12 @@ function renderPlayer() {
 function renderTime() {
   const total = player.duration();
   $('time-total').textContent = formatTime(total);
-  $('mini-bar').style.transform = `scaleX(${total ? Math.min(audio.currentTime / total, 1) : 0})`;
+  $('mini-bar').style.transform = `scaleX(${total ? Math.min(player.time() / total, 1) : 0})`;
   if (seeking) return;
   $('seek').max = Math.max(total, 1);
-  $('seek').value = audio.currentTime;
-  $('time-now').textContent = formatTime(audio.currentTime);
+  $('seek').value = player.time();
+  $('time-now').textContent = formatTime(player.time());
 }
-audio.addEventListener('timeupdate', renderTime);
 $('seek').oninput = () => { seeking = true; $('time-now').textContent = formatTime(+$('seek').value); };
 $('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
 setIcon($('prev'), 'prev'); setIcon($('next'), 'next'); setIcon($('mini-next'), 'next');
@@ -141,6 +144,52 @@ $('mini-open').onclick = () => $('player').showModal();
 $('player-close').onclick = () => $('player').close();
 $('player-add').onclick = () => openPicker(player.current());
 $('player-edit').onclick = () => openEditor(player.current());
+
+// ---------- Chỉnh âm ----------
+const eqAudio = new Audio();
+eqAudio.crossOrigin = 'anonymous'; // bắt buộc để được xử lý âm thanh từ Internet Archive
+eqAudio.preload = 'auto';
+const equalizer = createEqualizer(eqAudio);
+
+async function resumeEq() {
+  try { await equalizer.resume(eq); }
+  catch (e) {
+    console.warn('Không bật được chỉnh âm', e);
+    if (eq.on) { setEq({ on: false }); toast('Máy này không bật được chỉnh âm, đã chuyển về âm gốc'); }
+  }
+}
+function setEq(change) {
+  const wasOn = eq.on;
+  eq = { ...eq, ...change };
+  try { localStorage.setItem(EQ_STORE, JSON.stringify(eq)); } catch { /* vẫn dùng được, chỉ không nhớ cho lần sau */ }
+  if (eq.on !== wasOn) {
+    if (eq.on) resumeEq();
+    player.switchTo(eq.on ? eqAudio : audio);
+    if (!eq.on) equalizer.stop()?.catch(() => {});
+  } else equalizer.apply(eq);
+  renderEq();
+}
+function renderEq() {
+  $('eq-on').checked = eq.on;
+  $('eq-controls').disabled = !eq.on;
+  $('player-eq').textContent = eq.on ? 'Chỉnh âm: đang bật' : 'Chỉnh âm';
+  for (const band of EQ_BANDS) {
+    $(`eq-${band}`).value = eq[band];
+    $(`eq-${band}-value`).textContent = `${eq[band] > 0 ? '+' : ''}${eq[band]} dB`;
+  }
+  [...$('eq-presets').children].forEach((button, i) =>
+    button.setAttribute('aria-pressed', EQ_BANDS.every((band) => EQ_PRESETS[i][1][band] === eq[band])));
+}
+$('eq-presets').append(...EQ_PRESETS.map(([name, values]) =>
+  el('button', { type: 'button', className: 'preset', onclick: () => setEq(values) }, name)));
+for (const band of EQ_BANDS) $(`eq-${band}`).oninput = () => setEq({ [band]: +$(`eq-${band}`).value });
+$('eq-on').onchange = () => setEq({ on: $('eq-on').checked });
+$('player-eq').onclick = () => $('mixer').showModal();
+$('eq-close').onclick = () => $('mixer').close();
+// Cuộc gọi đến hoặc khóa máy có thể làm bộ xử lý âm thanh tạm dừng.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && eq.on && player.playing()) resumeEq(); });
+if (eq.on) player.switchTo(eqAudio);
+renderEq();
 
 // ---------- Sửa tên và ảnh ----------
 let editing; // { key, cover }

@@ -1,8 +1,10 @@
-// Trình phát: một thẻ <audio> duy nhất cùng hàng đợi bài hát.
+// Trình phát: hàng đợi bài hát phát qua một thẻ <audio> tại mỗi thời điểm.
 // iOS chỉ cho tự chuyển bài khi khóa máy nếu dùng lại đúng thẻ đã được người dùng bấm phát,
 // nên địa chỉ của mọi bài phải có sẵn trong hàng đợi trước khi bài hiện tại kết thúc.
 
-export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, getCover }) {
+export function createPlayer(element, { onChange, onError, getUrl = (t) => t.url, getCover, onStart, onTime }) {
+  let audio;
+  const wired = new Set();
   let queue = [];
   let index = -1;
   let failures = 0;
@@ -31,6 +33,7 @@ export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, 
   }
 
   function start() {
+    onStart?.();
     // Lỗi tải bài đã được sự kiện "error" xử lý; ở đây chỉ báo khi trình duyệt chặn phát.
     audio.play().catch((e) => { if (e.name === 'NotAllowedError') onError('Bấm nút phát để nghe tiếp'); });
   }
@@ -45,12 +48,29 @@ export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, 
   const api = {
     current, hasNext,
     playing: () => !audio.paused,
+    time: () => audio.currentTime,
     duration: () => (Number.isFinite(audio.duration) ? audio.duration : current()?.length || 0),
     play(tracks, i) { queue = [...tracks]; failures = 0; load(i); },
     /** Cập nhật tên, ảnh của một bài trong hàng đợi mà không ngắt nhạc. */
     update(track) {
       queue = queue.map((t) => (t.key === track.key ? track : t));
       if (current()?.key === track.key) { showMetadata(); onChange(); }
+    },
+    /** Chuyển sang thẻ <audio> khác, giữ nguyên bài và vị trí đang nghe. */
+    switchTo(el) {
+      if (el === audio) return;
+      const old = audio;
+      wire(el);
+      audio = el;
+      if (!old?.src) return;
+      const { src, currentTime, paused } = old;
+      old.pause();
+      el.src = src;
+      el.addEventListener('loadedmetadata', () => { if (audio === el && el.src === src) el.currentTime = currentTime; }, { once: true });
+      old.removeAttribute('src');
+      old.load();
+      if (!paused) start();
+      onChange();
     },
     toggle() {
       if (!current()) return;
@@ -63,10 +83,18 @@ export function createPlayer(audio, { onChange, onError, getUrl = (t) => t.url, 
     seek(t) { if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(Math.max(t, 0), audio.duration); },
   };
 
-  audio.addEventListener('ended', api.next);
-  audio.addEventListener('playing', () => { failures = 0; onChange(); });
-  audio.addEventListener('error', () => { if (current()) fail(); });
-  for (const name of ['play', 'pause', 'loadedmetadata']) audio.addEventListener(name, onChange);
+  function wire(el) {
+    if (wired.has(el)) return;
+    wired.add(el);
+    // Bỏ qua sự kiện của thẻ không còn dùng.
+    const on = (name, fn) => el.addEventListener(name, () => { if (el === audio) fn(); });
+    on('ended', api.next);
+    on('playing', () => { failures = 0; onChange(); });
+    on('error', () => { if (current()) fail(); });
+    if (onTime) on('timeupdate', onTime);
+    for (const name of ['play', 'pause', 'loadedmetadata']) on(name, onChange);
+  }
+  api.switchTo(element);
 
   if ('mediaSession' in navigator) {
     const handlers = {

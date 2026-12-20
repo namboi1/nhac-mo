@@ -47,6 +47,7 @@
       <button id="next" class="icon" aria-label="Bài tiếp"></button>
     </div>
     <button id="player-add" class="wide">Thêm vào danh sách phát</button>
+    <button id="player-eq" class="quiet center">Chỉnh âm</button>
     <button id="player-edit" class="quiet center" hidden>Sửa tên và ảnh</button>
     <p id="player-credit" class="credit">
       Giấy phép <a id="player-license" target="_blank" rel="noopener"></a><br>
@@ -62,6 +63,22 @@
       <button>Tạo</button>
     </form>
     <button id="picker-close" class="quiet">Hủy</button>
+  </dialog>
+
+  <dialog id="mixer" class="picker" aria-label="Chỉnh âm">
+    <h2>Chỉnh âm</h2>
+    <label class="switch"><input id="eq-on" type="checkbox"> Bật chỉnh âm</label>
+    <fieldset id="eq-controls">
+      <div id="eq-presets" class="presets"></div>
+      <label class="band"><span>Âm trầm</span><output id="eq-bass-value"></output>
+        <input id="eq-bass" type="range" min="-12" max="12" step="1"></label>
+      <label class="band"><span>Âm trung</span><output id="eq-mid-value"></output>
+        <input id="eq-mid" type="range" min="-12" max="12" step="1"></label>
+      <label class="band"><span>Âm cao</span><output id="eq-treble-value"></output>
+        <input id="eq-treble" type="range" min="-12" max="12" step="1"></label>
+    </fieldset>
+    <p class="credit">Nếu nhạc dừng khi khóa máy, hãy tắt chỉnh âm.</p>
+    <button id="eq-close" class="quiet">Đóng</button>
   </dialog>
 
   <dialog id="editor" class="picker" aria-label="Sửa bài hát">

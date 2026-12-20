@@ -112,6 +112,31 @@ export function parseAlbum(json) {
   return { id, title, artist: albumArtist, license, tracks };
 }
 
+// ---------- Chỉnh âm ----------
+export const EQ_BANDS = ['bass', 'mid', 'treble'];
+export const EQ_MAX = 12;
+export const EQ_PRESETS = [
+  ['Gốc', { bass: 0, mid: 0, treble: 0 }],
+  ['Nhiều bass', { bass: 6, mid: 0, treble: 0 }],
+  ['Rõ giọng hát', { bass: -2, mid: 4, treble: 1 }],
+  ['Nghe đêm', { bass: -6, mid: 0, treble: -3 }],
+];
+
+/** Đọc thiết lập đã lưu; giá trị hỏng trở về mức gốc và tắt. */
+export function parseEq(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { /* dùng mặc định */ }
+  const eq = { on: data?.on === true };
+  for (const band of EQ_BANDS) {
+    const value = Number(data?.[band]);
+    eq[band] = Number.isFinite(value) ? Math.min(Math.max(value, -EQ_MAX), EQ_MAX) : 0;
+  }
+  return eq;
+}
+
+/** Mức giảm âm lượng (dB) bù cho dải được tăng nhiều nhất, để không vỡ tiếng. */
+export const eqPreamp = (eq) => 0 - Math.max(0, ...EQ_BANDS.map((band) => eq[band]));
+
 // ---------- File nhạc trên máy ----------
 export const LOCAL_PREFIX = 'local:';
 export const isLocal = (track) => Boolean(track?.key?.startsWith(LOCAL_PREFIX));

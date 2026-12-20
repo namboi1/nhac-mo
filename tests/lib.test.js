@@ -88,3 +88,12 @@ test('danh sách phát giữ được bài trên máy', () => {
   const t = { key: 'local:1', title: 'A' };
   assert.deepEqual(lib.parsePlaylists(JSON.stringify([{ id: '1', name: 'x', tracks: [t] }]))[0].tracks, [t]);
 });
+
+test('thiết lập chỉnh âm: mặc định tắt, giới hạn giá trị, bù âm lượng', () => {
+  const flat = { on: false, bass: 0, mid: 0, treble: 0 };
+  assert.deepEqual(lib.parseEq(null), flat);
+  assert.deepEqual(lib.parseEq('{hỏng'), flat);
+  assert.deepEqual(lib.parseEq('{"on":true,"bass":99,"mid":"x","treble":-5}'), { on: true, bass: 12, mid: 0, treble: -5 });
+  assert.equal(lib.eqPreamp({ bass: 6, mid: 2, treble: 0 }), -6);
+  assert.equal(lib.eqPreamp({ bass: -6, mid: 0, treble: -3 }), 0);
+});
