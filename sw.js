@@ -1,6 +1,6 @@
 // Giữ lại giao diện để app mở được khi mất mạng. Nhạc vẫn cần mạng.
-const CACHE = 'nhac-mo-v9';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'player.js', 'lib.js', 'local.js', 'image.js', 'gestures.js', 'equalizer.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'nhac-mo-v10';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'player.js', 'lib.js', 'discover.js', 'local.js', 'image.js', 'gestures.js', 'equalizer.js', 'manifest.webmanifest', 'sky.svg', 'dial.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

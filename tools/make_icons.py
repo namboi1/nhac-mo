@@ -1,12 +1,16 @@
-"""Vẽ biểu tượng app (ba vạch sóng âm) bằng thư viện chuẩn của Python."""
+"""Vẽ biểu tượng app (ba vạch sóng âm trong vòng vàng trên nền trời đêm) bằng thư viện chuẩn của Python."""
 import struct, sys, zlib
 from pathlib import Path
 
-BG, FG = (31, 107, 74), (244, 241, 232)
-BARS = [(0.30, 0.15), (0.50, 0.27), (0.70, 0.20)]  # (tâm x, nửa chiều cao)
-HALF = 0.055
+BG, FG = (13, 20, 56), (243, 223, 174)
+BARS = [(0.355, 0.11), (0.50, 0.20), (0.645, 0.145)]  # (tâm x, nửa chiều cao)
+HALF = 0.042
+RINGS = [(0.385, 0.010), (0.345, 0.004)]  # (bán kính, nửa độ dày)
 
 def inside(x, y):
+    away = ((x - .5) ** 2 + (y - .5) ** 2) ** .5
+    if any(abs(away - r) <= w for r, w in RINGS):
+        return True
     for cx, h in BARS:
         dy = max(abs(y - 0.5) - (h - HALF), 0)
         if (x - cx) ** 2 + dy ** 2 <= HALF ** 2:

@@ -222,6 +222,13 @@ export function parseMode(text) {
 
 const isTrack = (t) => Boolean(t?.key && t.title && (isLocal(t) || t.url?.startsWith(`${ARCHIVE}/`)));
 
+/** Đọc một danh sách bài đã lưu, bỏ bài hỏng. */
+export function parseTracks(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return []; }
+  return Array.isArray(data) ? data.filter(isTrack) : [];
+}
+
 /** Ghép hàng đợi và vị trí đã lưu. Trả về null nếu không có gì dùng được. */
 export function parseSession(queueText, positionText, exists = () => true) {
   let saved;

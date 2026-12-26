@@ -1,6 +1,7 @@
-import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, formatTime, coverUrl, pageUrl, isLocal, parseMarks, parseMarkList, parseClock, mergeMarks, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
+import { buildSearchUrl, parseSearch, parseAlbum, parsePlaylists, parseTracks, formatTime, coverUrl, pageUrl, isLocal, parseMarks, parseMarkList, parseClock, mergeMarks, parseMode, parseSession, REPEATS, parseEq, EQ_BANDS, EQ_PRESETS, PAGE_SIZE } from './lib.js';
 import { createPlayer } from './player.js';
 import { loadLocal, localTracks, addFiles, removeLocal, updateLocal, localUrl, localCover, localCoverUrl } from './local.js';
+import { dayKey, makeDaily, parseDaily } from './discover.js';
 import { listenGestures } from './gestures.js';
 import { createEqualizer } from './equalizer.js';
 import { squareImage } from './image.js';
@@ -10,6 +11,8 @@ const view = $('view');
 const audio = $('audio');
 const DEFAULT_COVER = 'icon-192.png';
 const EQ_STORE = 'nhac-mo.eq';
+const DAILY_STORE = 'nhac-mo.daily';
+const LIKED_STORE = 'nhac-mo.liked';
 const HINT_STORE = 'nhac-mo.hint';
 const MARK_STORE = 'nhac-mo.marks';
 const MODE_STORE = 'nhac-mo.mode';
@@ -31,6 +34,10 @@ function el(tag, props = {}, ...children) {
 }
 
 const ICONS = {
+  heart: 'M12 20.5 4.200 12.800a5 5 0 0 1 7.100-7.100l.7.8.7-.8a5 5 0 0 1 7.100 7.100z',
+  library: 'M3 5h10v2H3zM3 10.500h7v2H3zM3 16h5v2H3zM15 4h6v3h-4v10a3 3 0 1 1-2-2.830z',
+  search: 'M10 3a7 7 0 1 0 4.200 12.600l5.100 5.100 1.400-1.400-5.100-5.100A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
+  user: 'M12 3a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM4 21a8 8 0 0 1 16 0z',
   play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   next: 'M5 4v16l11-8zM17 4h3v16h-3z', prev: 'M19 4v16L8 12zM4 4h3v16H4z',
   down: 'M5.6 8 12 14.4 18.4 8l1.6 1.6-8 8-8-8z',
@@ -109,6 +116,21 @@ function openPicker(track) {
 $('picker-close').onclick = () => $('picker').close();
 $('picker').addEventListener('close', () => { if (location.hash.startsWith('#/list')) route(); });
 
+// ---------- Bài yêu thích ----------
+let liked = parseTracks(readSaved(LIKED_STORE));
+const isLiked = (track) => liked.some((t) => t.key === track.key);
+function saveLiked() {
+  try { localStorage.setItem(LIKED_STORE, JSON.stringify(liked)); return true; }
+  catch { toast('Không lưu được: bộ nhớ trình duyệt đầy hoặc bị chặn'); return false; }
+}
+function toggleLike(track) {
+  const on = !isLiked(track);
+  liked = on ? [track, ...liked] : liked.filter((t) => t.key !== track.key);
+  if (saveLiked()) toast(on ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
+  if (/^(#\/(liked)?)?$/.test(location.hash)) route();
+  renderPlayer();
+}
+
 // ---------- Trình phát ----------
 let allMarks = parseMarks(readSaved(MARK_STORE));
 const marksOf = (track) => allMarks[track?.key] ?? [];
@@ -169,6 +191,7 @@ function renderPlayer() {
   $('repeat').classList.toggle('on', repeat !== 'off');
   $('repeat-label').textContent = { off: 'Lặp lại', all: 'Lặp tất cả', one: 'Lặp một bài' }[repeat];
   $('player-edit').hidden = !isLocal(track);
+  $('player-like').setAttribute('aria-pressed', isLiked(track));
   $('player-credit').hidden = isLocal(track);
   if (!isLocal(track)) {
     $('player-license').textContent = track.license?.name ?? 'Xem trang gốc';
@@ -205,7 +228,8 @@ function paintSeek() { $('seek').style.setProperty('--done', `${(100 * $('seek')
 $('seek').oninput = () => { seeking = true; paintSeek(); $('time-now').textContent = formatTime(+$('seek').value); };
 $('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
 setIcon($('prev'), 'prev'); setIcon($('next'), 'next'); setIcon($('mini-next'), 'next');
-setIcon($('player-close'), 'down'); setIcon($('player-add'), 'add'); setIcon($('player-eq-icon'), 'eq'); setIcon($('player-edit-icon'), 'edit');
+setIcon($('player-close'), 'down'); setIcon($('player-add'), 'add'); setIcon($('player-like'), 'heart'); setIcon($('player-eq-icon'), 'eq'); setIcon($('player-edit-icon'), 'edit');
+setIcon($('tab-library'), 'library'); setIcon($('tab-search'), 'search'); setIcon($('tab-mine'), 'user');
 $('play').onclick = $('mini-play').onclick = player.toggle;
 $('next').onclick = $('mini-next').onclick = player.next;
 $('prev').onclick = player.prev;
@@ -291,6 +315,7 @@ $('player').addEventListener('cancel', (e) => {
   if (e.target === $('player') && immersive()) { e.preventDefault(); setImmersive(false); }
 });
 $('player').addEventListener('close', () => { gestures.cancelTap(); $('player').classList.remove('immersive'); });
+$('player-like').onclick = () => toggleLike(player.current());
 $('player-add').onclick = () => openPicker(player.current());
 $('player-edit').onclick = () => openEditor(player.current());
 
@@ -495,14 +520,15 @@ $('edit-delete').onclick = async () => {
 };
 $('edit-close').onclick = () => $('editor').close();
 
-/** Áp dụng thay đổi cho mọi danh sách phát có chứa bài này. */
+/** Áp dụng thay đổi cho mục yêu thích và mọi danh sách phát có chứa bài này. */
 function changePlaylists(change, key) {
+  if (liked.some((t) => t.key === key)) { liked = change(liked); saveLiked(); }
   if (!playlists.some((p) => p.tracks.some((t) => t.key === key))) return;
   for (const p of playlists) p.tracks = change(p.tracks);
   savePlaylists();
 }
 function refreshLocal() {
-  if (/^#\/(mine|list)/.test(location.hash)) route();
+  if (/^(#\/(mine|liked|lists?.*)?)?$/.test(location.hash)) route();
   renderPlayer();
 }
 
@@ -512,17 +538,18 @@ const text = (title, sub) => el('span', { className: 'text' }, el('b', {}, title
 const note = (message, retry) => el('div', { className: 'note' }, el('p', {}, message),
   retry ? el('button', { onclick: retry }, 'Thử lại') : null);
 
-function trackRow(track, i, tracks, action) {
+/** withCover: hiện ảnh từng bài. Trong một album thì tắt vì mọi bài cùng một ảnh. */
+function trackRow(track, i, tracks, action, withCover = true) {
   const row = el('li', { className: 'row' },
     el('button', { className: 'open', onclick: () => player.play(tracks, i) },
-      isLocal(track) ? el('img', { className: 'cover', alt: '', src: trackCover(track) }) : null,
+      withCover ? el('img', { className: 'cover', alt: '', loading: 'lazy', src: trackCover(track) }) : null,
       text(track.title, track.artist), el('time', {}, track.length ? formatTime(track.length) : '')),
     action);
   row.dataset.key = track.key;
   return row;
 }
 
-async function getJson(url, signal) {
+async function getJson(url, signal = new AbortController().signal) {
   const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
   if (!res.ok) throw new Error(`Máy chủ báo lỗi ${res.status}`);
   return res.json();
@@ -542,7 +569,7 @@ function showSearch(query, signal) {
     el('a', { href: `#/search/${q}`, 'aria-current': q === query ? 'true' : null }, name)));
   const list = el('ul');
   const status = el('div');
-  view.replaceChildren(el('h1', {}, 'Nhạc Mở'), form, genres, list, status);
+  view.replaceChildren(el('h1', {}, 'Tìm kiếm'), form, genres, list, status);
 
   const resumed = lastSearch?.query === query && lastSearch.page > 1;
   if (!resumed) lastSearch = { query, albums: [], page: 1, more: false, scroll: 0 };
@@ -584,15 +611,127 @@ async function showAlbum(id, signal) {
       el('div', { className: 'head' }, cover(album.id), el('div', {}, el('h1', {}, album.title), el('p', { className: 'muted' }, album.artist),
         el('a', { href: album.license.url, target: '_blank', rel: 'noopener' }, album.license.name))),
       tracks.length ? el('div', { className: 'actions' }, el('button', { onclick: () => player.playAll(tracks) }, 'Phát tất cả')) : note('Album này không có bài MP3 nào nghe được.'),
-      el('ul', {}, ...tracks.map((t, i) => trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t))))));
+      el('ul', {}, ...tracks.map((t, i) => trackRow(t, i, tracks, iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t)), false))));
     renderPlayer();
   } catch (e) {
     if (!signal.aborted) view.replaceChildren(back, note(explain(e), route));
   }
 }
 
+// ---------- Khám phá ----------
+const addAction = (t) => iconButton('add', `Thêm ${t.title} vào danh sách phát`, () => openPicker(t));
+const LIBRARY = [['#/', 'Khám phá'], ['#/liked', 'Yêu thích'], ['#/lists', 'Danh sách']];
+const libraryTabs = (current) => el('div', { className: 'tabs' }, ...LIBRARY.map(([href, name]) =>
+  (name === current ? el('h1', {}, name) : el('a', { href }, name))));
+
+/** Giữ kết quả đã tải để quay lại Khám phá là thấy ngay; lỗi thì lần sau tải lại. */
+const loaded = new Map(); // tên -> { value } hoặc { waiting }
+function remember(name, make) {
+  const entry = loaded.get(name);
+  if (entry) return entry;
+  const fresh = {};
+  fresh.waiting = make().then((value) => { fresh.value = value; return value; });
+  fresh.waiting.catch(() => loaded.delete(name));
+  loaded.set(name, fresh);
+  return fresh;
+}
+
+const savedDaily = parseDaily(readSaved(DAILY_STORE));
+function daily() {
+  const day = dayKey(new Date());
+  if (savedDaily?.day === day) return { value: savedDaily };
+  return remember(`daily ${day}`, async () => {
+    try {
+      const { complete, ...set } = await makeDaily(day, getJson);
+      if (complete) store(DAILY_STORE, set);
+      return set;
+    } catch (e) {
+      if (savedDaily) { setTimeout(() => loaded.delete(`daily ${day}`), 60000); return savedDaily; } // tạm nghe bộ cũ
+      throw e;
+    }
+  });
+}
+const dailyDate = ({ day }) => (day === dayKey(new Date()) ? 'Đổi mới mỗi ngày' : `Bộ ngày ${day.split('-').reverse().slice(0, 2).join('/')}`);
+
+const card = (src, title, sub, props) => el('href' in props ? 'a' : 'button', { className: 'card', ...props },
+  el('img', { className: 'cover', alt: '', loading: 'lazy', src }), el('b', {}, title), el('small', {}, sub));
+const placeholders = () => Array.from({ length: 4 }, () => el('div', { className: 'card empty', 'aria-hidden': 'true' }, el('div', { className: 'cover' }), el('b'), el('small')));
+
+/** Hàng ảnh vuốt ngang. entry đến từ remember(); render đổi dữ liệu thành các thẻ. */
+function shelf(title, link, entry, render, signal) {
+  const row = el('div', { className: 'shelf' });
+  const fill = (value) => { row.replaceChildren(...render(value)); renderPlayer(); };
+  if (entry.value) row.replaceChildren(...render(entry.value));
+  else {
+    row.append(...placeholders());
+    entry.waiting.then((value) => { if (!signal.aborted) fill(value); },
+      (e) => { if (!signal.aborted) row.replaceChildren(note(explain(e), route)); });
+  }
+  return el('section', {}, el('div', { className: 'section' }, el('h2', {}, title), el('a', { href: link }, 'Xem tất cả')), row);
+}
+const albumShelf = (title, query, signal) => shelf(title, `#/search/${query}`,
+  remember(`albums ${query}`, async () => parseSearch(await getJson(buildSearchUrl(query))).albums),
+  (albums) => albums.slice(0, 12).map((a) => card(coverUrl(a.id), a.title, a.artist, { href: `#/album/${encodeURIComponent(a.id)}` })), signal);
+
+let homeScroll = 0;
+function showHome(signal) {
+  onLeave = () => { homeScroll = scrollY; };
+  const today = daily();
+  const playToday = el('button', { disabled: !today.value, onclick: () => player.playAll(today.value.tracks) }, 'Phát nhạc hôm nay');
+  const when = el('p', { className: 'muted' }, today.value ? dailyDate(today.value) : 'Đang chọn nhạc cho bạn…');
+  today.waiting?.then((set) => { playToday.disabled = false; when.textContent = dailyDate(set); },
+    () => { when.textContent = 'Chưa tải được, bấm Thử lại ở bên dưới'; });
+  const [genre, genreName] = GENRES[1 + (new Date().getDate() % (GENRES.length - 1))];
+  const mine = localTracks().length;
+  view.replaceChildren(libraryTabs('Khám phá'),
+    el('div', { className: 'panel' },
+      el('div', { className: 'text' }, el('b', {}, 'Nghe tiếp bài bạn thích'),
+        el('small', {}, liked.length ? `${liked.length} bài, hết bài này đến bài khác` : 'Bấm tim ở bài bạn mến để nghe lại ở đây')),
+      liked.length ? el('button', { className: 'pill', onclick: () => player.playAll(liked) }, 'Phát') : null),
+    el('div', { className: 'hero' }, el('h2', {}, 'Nhạc Mở đã chọn sẵn cho hôm nay'), when, playToday),
+    shelf('30 bài mỗi ngày', '#/daily', today,
+      ({ tracks }) => tracks.map((t, i) => {
+        const item = card(trackCover(t), t.title, t.artist, { onclick: () => player.play(tracks, i) });
+        item.dataset.key = t.key;
+        return item;
+      }), signal),
+    el('div', { className: 'duo' },
+      el('a', { className: 'panel', href: '#/mine' }, text('Nhạc của tôi', mine ? `${mine} bài trên máy` : 'Thêm file của bạn')),
+      el('a', { className: 'panel', href: '#/search' }, text('Tìm nhanh', 'Theo tên, thể loại'))),
+    albumShelf('Album nghe nhiều', '', signal),
+    albumShelf(`${genreName} hôm nay`, genre, signal));
+  renderPlayer();
+}
+
+async function showDaily(signal) {
+  const back = el('a', { className: 'back', href: '#/' }, 'Khám phá');
+  const show = (set) => {
+    view.replaceChildren(back, el('h1', {}, '30 bài mỗi ngày'), el('p', { className: 'muted' }, dailyDate(set)),
+      el('div', { className: 'actions top' }, el('button', { onclick: () => player.playAll(set.tracks) }, 'Phát tất cả')),
+      el('ul', {}, ...set.tracks.map((t, i) => trackRow(t, i, set.tracks, addAction(t)))));
+    renderPlayer();
+  };
+  const today = daily();
+  if (today.value) { show(today.value); return; }
+  view.replaceChildren(back, note('Đang chọn nhạc cho bạn…'));
+  try { const set = await today.waiting; if (!signal.aborted) show(set); }
+  catch (e) { if (!signal.aborted) view.replaceChildren(back, note(explain(e), route)); }
+}
+
+function showLiked() {
+  view.replaceChildren(libraryTabs('Yêu thích'),
+    ...(liked.length ? [
+      el('div', { className: 'actions' }, el('button', { onclick: () => player.playAll(liked) }, 'Phát tất cả')),
+      el('ul', {}, ...liked.map((t, i) => {
+        const like = iconButton('heart', `Bỏ ${t.title} khỏi Yêu thích`, () => toggleLike(t));
+        like.setAttribute('aria-pressed', 'true');
+        return trackRow(t, i, liked, like);
+      }))] : [note('Chưa có bài nào. Mở trình phát rồi bấm hình trái tim ở bài bạn mến.')]));
+  renderPlayer();
+}
+
 function showLists() {
-  view.replaceChildren(el('h1', {}, 'Danh sách phát'),
+  view.replaceChildren(libraryTabs('Danh sách'),
     playlists.length ? el('ul', {}, ...playlists.map((p) => el('li', { className: 'row' },
       el('a', { href: `#/list/${p.id}` }, text(p.name, `${p.tracks.length} bài`)))))
       : note('Chưa có danh sách nào. Mở một album rồi bấm dấu cộng cạnh bài hát để tạo.'));
@@ -647,13 +786,15 @@ function showMine() {
 
 // ---------- Điều hướng ----------
 let pending;
+let tab = 0;
 function route() {
   pending?.abort();
   pending = new AbortController();
   const [, name = '', rest = ''] = location.hash.match(/^#\/([^/]*)\/?(.*)$/) ?? [];
   let arg = rest;
   try { arg = decodeURIComponent(rest); } catch { /* địa chỉ hỏng: dùng nguyên văn */ }
-  const tab = name === 'mine' ? 1 : name.startsWith('list') ? 2 : 0;
+  // Album mở từ đâu thì giữ sáng tab đó.
+  if (name !== 'album') tab = name === 'mine' ? 2 : name === 'search' ? 1 : 0;
   document.querySelectorAll('.dock nav a').forEach((a, i) => {
     if (i === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -661,7 +802,10 @@ function route() {
   else if (name === 'mine') showMine();
   else if (name === 'lists') showLists();
   else if (name === 'list') showList(arg);
-  else showSearch(name === 'search' ? arg : '', pending.signal);
+  else if (name === 'liked') showLiked();
+  else if (name === 'daily') showDaily(pending.signal);
+  else if (name === 'search') showSearch(arg, pending.signal);
+  else showHome(pending.signal);
 }
 history.scrollRestoration = 'manual'; // app tự nhớ chỗ cuộn, trình duyệt không chen vào
 addEventListener('hashchange', () => {
@@ -669,6 +813,7 @@ addEventListener('hashchange', () => {
   onLeave = null;
   scrollTo(0, 0);
   route();
+  if (/^(#\/?)?$/.test(location.hash)) scrollTo(0, homeScroll);
 });
 route();
 loadLocal().then(refreshLocal)
