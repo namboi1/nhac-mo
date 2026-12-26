@@ -35,7 +35,9 @@ File trong mục Nhạc của tôi cũng chỉ nằm trên máy (IndexedDB, tên
 
 ## Kiểm thử
 
-`npm test`
+`npm test` kiểm tra phần xử lý dữ liệu, trình phát và chế độ mất mạng, không cần cài gì.
+
+`npm run test:browser` mở app trong Chromium với dữ liệu giả. Cần cài trước: `npm i --no-save playwright && npx playwright install chromium`
 
 ## Giấy phép nhạc
 

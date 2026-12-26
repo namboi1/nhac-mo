@@ -1,0 +1,155 @@
+// Mở app thật trong Chromium, giả lập archive.org. Cách cài Playwright: xem README.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/json' };
+const LICENSE = 'http://creativecommons.org/licenses/by/4.0/';
+let hang = false;
+let browser;
+let base;
+
+const server = createServer(async (req, res) => {
+  if (hang) return;
+  const path = req.url.split('?')[0];
+  const file = path === '/' ? '/index.html' : path;
+  try {
+    const body = await readFile(new URL(`..${file}`, import.meta.url));
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'text/plain' }).end(body);
+  } catch { res.writeHead(404).end(); }
+});
+
+function wav(seconds) {
+  const size = 8000 * seconds;
+  const b = Buffer.alloc(44 + size, 128);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + size, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28);
+  b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(size, 40);
+  return b;
+}
+
+async function archive(route) {
+  const url = new URL(route.request().url());
+  const headers = { 'access-control-allow-origin': '*' };
+  if (url.pathname.includes('advancedsearch')) {
+    const page = url.searchParams.get('page');
+    const docs = Array.from({ length: 24 }, (_, i) => ({ identifier: `a${page}_${i}`, title: `Album ${page}-${i}`, licenseurl: LICENSE }));
+    return route.fulfill({ headers, json: { response: { numFound: 100, docs } } });
+  }
+  if (url.pathname.startsWith('/metadata')) {
+    const files = [1, 2, 3].map((n) => ({ name: `0${n}.mp3`, format: 'VBR MP3', title: `Bài ${n}`, length: '60' }));
+    return route.fulfill({ headers, json: { metadata: { identifier: 'a', title: 'Album', licenseurl: LICENSE }, files } });
+  }
+  if (url.pathname.startsWith('/download')) {
+    const body = wav(60);
+    const start = Number(/bytes=(\d+)/.exec(route.request().headers().range ?? '')?.[1] ?? 0);
+    return route.fulfill({
+      status: 206, body: body.subarray(start),
+      headers: { ...headers, 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${body.length - 1}/${body.length}` },
+    });
+  }
+  return route.fulfill({ status: 404 });
+}
+
+async function open(t, hash = '', options = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light', serviceWorkers: 'block', ...options });
+  t.after(() => context.close());
+  await context.route('https://archive.org/**', archive);
+  const page = await context.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto(`${base}/${hash}`);
+  return page;
+}
+const title = (page) => page.textContent('#mini-title');
+
+before(async () => {
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+});
+after(async () => { await browser?.close(); server.closeAllConnections(); server.close(); });
+
+test('quay lại từ album: còn đủ kết quả và đúng chỗ cuộn', async (t) => {
+  const page = await open(t);
+  await page.click('.more');
+  await page.waitForFunction(() => document.querySelectorAll('.row').length === 48);
+  await page.locator('.row').nth(40).scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  assert.ok(before > 0);
+  await page.locator('.row a').nth(40).click();
+  await page.waitForSelector('.head');
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.click('.back');
+  await page.waitForSelector('.more');
+  assert.equal(await page.locator('.row').count(), 48);
+  assert.equal(await page.evaluate(() => scrollY), before);
+  await page.click('.more');
+  await page.waitForFunction(() => document.querySelectorAll('.row').length === 72);
+  assert.match(await page.locator('.row').nth(48).textContent(), /Album 3-0/);
+  await page.click('text=Jazz');
+  await page.waitForFunction(() => document.querySelectorAll('.row').length === 24);
+});
+
+test('thông báo trong trình phát đọc được ở chế độ sáng', async (t) => {
+  const page = await open(t, '#/album/a');
+  await page.click('.row .open');
+  await page.click('#mini-open');
+  await page.waitForSelector('#player #toast.show');
+  const contrast = await page.evaluate(() => {
+    const luminance = (color) => {
+      const [r, g, b] = color.match(/\d+/g).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const style = getComputedStyle(document.getElementById('toast'));
+    const [low, high] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+  });
+  assert.ok(contrast >= 4.5, `độ tương phản chỉ ${contrast.toFixed(2)}`);
+});
+
+test('nhạc tự sang bài khi hộp mốc đang mở: không lấy giờ của bài mới', async (t) => {
+  const page = await open(t, '#/album/a');
+  await page.click('.row .open');
+  await page.waitForFunction(() => document.getElementById('audio').currentTime > 0);
+  await page.click('#mini-open');
+  await page.click('#player-marks');
+  await page.fill('#mark-time', '0:40');
+  await page.evaluate(() => { document.getElementById('audio').currentTime = 59.5; });
+  await page.waitForFunction(() => document.getElementById('mini-title').textContent === 'Bài 2');
+  await page.click('#mark-now');
+  assert.equal(await page.inputValue('#mark-time'), '0:40');
+  assert.match(await page.textContent('#toast'), /sang bài khác/);
+  await page.fill('#mark-title', 'Đoạn hay');
+  await page.click('#mark-save');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage['nhac-mo.marks'])), { 'a/01.mp3': [{ time: 40, title: 'Đoạn hay' }] });
+});
+
+test('xóa bài trong hàng đợi, rồi xóa nốt bài đang phát', async (t) => {
+  const page = await open(t, '#/mine');
+  await page.setInputFiles('input[multiple]', ['A', 'B'].map((n, i) => ({ name: `${n}.wav`, mimeType: 'audio/wav', buffer: wav(30 + i) })));
+  await page.locator('.row .open').first().click();
+  await page.click('[aria-label="Sửa B"]');
+  await page.click('#edit-delete');
+  await page.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  assert.equal(await title(page), 'A');
+  assert.equal(await page.isDisabled('#mini-next'), true);
+  await page.click('#mini-open');
+  await page.click('#player-edit');
+  await page.click('#edit-delete');
+  await page.waitForSelector('#mini', { state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.querySelectorAll('dialog[open]').length), 0);
+});
+
+test('mạng treo: vẫn mở được app bằng bản đã lưu', async (t) => {
+  const page = await open(t, '', { serviceWorkers: 'allow' });
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  hang = true;
+  t.after(() => { hang = false; });
+  await page.goto(`${base}/`, { timeout: 10000 });
+  await page.waitForSelector('nav a[aria-current]', { timeout: 5000 });
+});

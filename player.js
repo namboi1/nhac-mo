@@ -1,9 +1,10 @@
 // Trình phát: hàng đợi bài hát phát qua một thẻ <audio> tại mỗi thời điểm.
 // iOS chỉ cho tự chuyển bài khi khóa máy nếu dùng lại đúng thẻ đã được người dùng bấm phát,
 // nên địa chỉ của mọi bài phải có sẵn trong hàng đợi trước khi bài hiện tại kết thúc.
-import { shuffled, markIndexAt } from './lib.js';
+import { shuffled, markIndexAt, isLocal } from './lib.js';
 
 const SKIP = 15;
+const DECODE_ERROR = 3; // MediaError.MEDIA_ERR_DECODE: file hỏng, thử lại cũng vô ích
 
 export function createPlayer(element, {
   onChange, onError, getUrl = (t) => t.url, getCover, getMarks = () => [], onStart, onTime, onQueue,
@@ -15,6 +16,8 @@ export function createPlayer(element, {
   let queue = []; // thứ tự phát, khác thứ tự gốc khi đang trộn bài
   let index = -1;
   let failures = 0;
+  let firstFailed = null; // bài đầu tiên trong chuỗi lỗi liên tiếp
+  let stopped = false; // thẻ audio không còn giữ đúng bài hiện tại: bấm phát phải tải lại
   let pending = null; // { time, duration }: vị trí cần tới khi bài tải xong
 
   const current = () => queue[index];
@@ -29,10 +32,11 @@ export function createPlayer(element, {
   function load(i, time = 0) {
     const duration = i === index ? api.duration() : 0;
     index = i;
+    stopped = false;
     pending = time > 0 ? { time, duration } : null;
     const track = current();
     const url = getUrl(track);
-    if (!url) { fail(); return; }
+    if (!url) { unload(); fail(); return; }
     audio.src = url;
     start();
     shownMark = markIndex();
@@ -67,11 +71,40 @@ export function createPlayer(element, {
     audio.play().catch((e) => { if (e.name === 'NotAllowedError') onError('Bấm nút phát để nghe tiếp'); });
   }
 
+  /** Gỡ bài cũ khỏi thẻ audio, để không phát tiếng bài này dưới tên bài khác. */
+  function unload() {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    pending = { time: 0, duration: 0 };
+    stopped = true;
+  }
+
+  function clearFailures() { failures = 0; firstFailed = null; }
+
   function fail() {
+    const track = current();
+    const time = api.time();
+    // Đang nghe dở mà rớt mạng: đứng yên tại chỗ, bấm phát là tải lại đúng vị trí.
+    if (!isLocal(track) && audio.error?.code !== DECODE_ERROR && (time > 0 || navigator.onLine === false)) {
+      pending = { time, duration: api.duration() };
+      stopped = true;
+      audio.pause();
+      onError('Mất kết nối. Bấm phát để nghe tiếp từ chỗ này.');
+      onChange();
+      return;
+    }
     failures += 1;
+    firstFailed ??= track.key;
     // Dừng sau 3 lỗi liên tiếp để không chạy hết danh sách khi mất mạng.
-    if (hasNext() && failures < 3) { onError('Không phát được bài này, chuyển sang bài tiếp'); load(nextIndex()); }
-    else { audio.pause(); onError('Không phát được. Kiểm tra mạng hoặc file rồi thử lại.'); onChange(); }
+    if (hasNext() && failures < 3) { onError('Không phát được bài này, chuyển sang bài tiếp'); load(nextIndex()); return; }
+    // Về lại bài lỗi đầu tiên, để thử lại không bị mất các bài đã nhảy qua.
+    index = Math.max(queue.findIndex((t) => t.key === firstFailed), 0);
+    unload();
+    clearFailures();
+    onError('Không phát được. Kiểm tra mạng hoặc file rồi thử lại.');
+    onQueue?.();
+    onChange();
   }
 
   function ended() {
@@ -92,7 +125,7 @@ export function createPlayer(element, {
     play(tracks, i) {
       original = [...tracks];
       queue = mode.shuffle ? [tracks[i], ...shuffled(original.filter((_, n) => n !== i))] : [...original];
-      failures = 0;
+      clearFailures();
       load(mode.shuffle ? 0 : i);
     },
     playAll(tracks) { api.play(tracks, mode.shuffle ? Math.floor(Math.random() * tracks.length) : 0); },
@@ -128,6 +161,23 @@ export function createPlayer(element, {
       onQueue?.();
       if (current()?.key === track.key) { showMetadata(); onChange(); }
     },
+    /** Bỏ một bài vừa bị xóa khỏi hàng đợi. Nếu đang phát bài đó thì sang bài kế. */
+    remove(key) {
+      const at = queue.findIndex((t) => t.key === key);
+      if (at < 0) return;
+      const playing = !audio.paused;
+      original = original.filter((t) => t.key !== key);
+      queue = queue.filter((t) => t.key !== key);
+      if (at < index) index -= 1;
+      else if (at === index) {
+        unload();
+        if (playing && at < queue.length) { load(at); return; }
+        index = Math.min(at, queue.length - 1);
+      }
+      if ('mediaSession' in navigator) { if (current()) showMetadata(); else navigator.mediaSession.metadata = null; }
+      onQueue?.();
+      onChange();
+    },
     /** Chuyển sang thẻ <audio> khác, giữ nguyên bài và vị trí đang nghe. */
     switchTo(el) {
       if (el === audio) return;
@@ -147,16 +197,18 @@ export function createPlayer(element, {
     toggle() {
       if (!current()) return;
       if (!audio.paused) audio.pause();
-      else if (audio.error || !audio.src) { failures = 0; load(index, api.time()); }
+      else if (stopped || audio.error || !audio.src) { clearFailures(); load(index, api.time()); }
       else start();
     },
     next() {
+      clearFailures();
       const mark = nextMark();
       if (mark) api.seek(mark.time);
       else if (hasNext()) load(nextIndex());
     },
     /** Về đầu mốc (hoặc đầu bài) đang nghe; bấm khi vừa bắt đầu thì lùi thêm một mốc hoặc một bài. */
     prev() {
+      clearFailures();
       const list = marks();
       const i = markIndex();
       const time = api.time();
@@ -183,7 +235,7 @@ export function createPlayer(element, {
     const on = (name, fn) => el.addEventListener(name, () => { if (el === audio) fn(); });
     on('loadedmetadata', () => { if (pending) audio.currentTime = pending.time; onChange(); });
     on('playing', () => {
-      failures = 0;
+      clearFailures();
       // iOS đôi khi bỏ qua lệnh tua đặt quá sớm, nên kiểm tra lại khi nhạc thật sự chạy.
       if (pending && Math.abs(audio.currentTime - pending.time) > 2) audio.currentTime = pending.time;
       pending = null;
