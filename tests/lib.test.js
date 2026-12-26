@@ -3,73 +3,24 @@ import assert from 'node:assert/strict';
 import * as lib from '../lib.js';
 import { swipeResult } from '../gestures.js';
 
-test('làm sạch từ khóa nhưng giữ tiếng Việt', () => {
-  assert.equal(lib.cleanQuery('  nhạc "chill") OR (x:* '), 'nhạc chill or x');
-  assert.equal(lib.cleanQuery('!!!'), '');
-});
-
-test('địa chỉ tìm kiếm luôn giới hạn nhạc có giấy phép', () => {
-  const q = new URL(lib.buildSearchUrl('jazz', 2)).searchParams;
-  assert.match(q.get('q'), /licenseurl:\*creativecommons\*.*title:\(jazz\)/);
-  assert.equal(q.get('page'), '2');
-  assert.doesNotMatch(new URL(lib.buildSearchUrl('')).searchParams.get('q'), /title:/);
-});
-
-test('đọc tên giấy phép', () => {
-  assert.deepEqual(lib.parseLicense('http://creativecommons.org/licenses/by-nc-nd/3.0/de/'),
-    { name: 'CC BY-NC-ND 3.0', url: 'https://creativecommons.org/licenses/by-nc-nd/3.0/de/' });
-  assert.equal(lib.parseLicense('https://creativecommons.org/publicdomain/zero/1.0/').name, 'CC0');
-  assert.equal(lib.parseLicense('https://example.com/creativecommons.org/licenses/by/4.0'), null);
-  assert.equal(lib.parseLicense('javascript:alert(1)'), null);
-  assert.equal(lib.parseLicense(undefined), null);
+test('tìm trong kho nhạc không cần gõ dấu', () => {
+  const all = [{ title: 'Đêm Đà Lạt', artist: 'Ánh', album: '' }, { title: 'Mưa', artist: 'Bình', album: '' }];
+  assert.deepEqual(lib.searchTracks(all, 'da lat anh').map((t) => t.title), ['Đêm Đà Lạt']);
+  assert.deepEqual(lib.searchTracks(all, '  '), []);
 });
 
 test('thời lượng', () => {
-  assert.equal(lib.parseLength('233.43'), 233.43);
-  assert.equal(lib.parseLength('3:53'), 233);
-  assert.equal(lib.parseLength(undefined), 0);
   assert.equal(lib.formatTime(233.4), '3:53');
   assert.equal(lib.formatTime(3661), '1:01:01');
   assert.equal(lib.formatTime(NaN), '0:00');
 });
 
-test('album: gộp bản trùng, bỏ file khóa, xếp đúng thứ tự', () => {
-  const album = lib.parseAlbum({
-    metadata: { identifier: 'al', title: 'Album', creator: ['A', 'B'], licenseurl: 'https://creativecommons.org/licenses/by/4.0/' },
-    files: [
-      { name: '10 z#.mp3', format: 'VBR MP3', title: 'Mười' },
-      { name: '2_bai_64kb.mp3', format: '64Kbps MP3' },
-      { name: '2_bai.mp3', format: 'VBR MP3', length: '61' },
-      { name: '3.mp3', format: 'VBR MP3', private: 'true' },
-      { name: '2_bai.flac', format: 'Flac' },
-    ],
-  });
-  assert.deepEqual(album.tracks.map((t) => t.title), ['2 bai', 'Mười']);
-  assert.equal(album.tracks[0].length, 61);
-  assert.equal(album.tracks[0].artist, 'A');
-  assert.equal(album.tracks[1].url, 'https://archive.org/download/al/10%20z%23.mp3');
-});
-
-test('từ chối album không có giấy phép', () => {
-  assert.throws(() => lib.parseAlbum({ metadata: { identifier: 'x' }, files: [] }), /giấy phép/);
-  assert.throws(() => lib.parseAlbum({}), /Không tìm thấy/);
-});
-
 test('danh sách phát hỏng không làm sập app', () => {
   assert.deepEqual(lib.parsePlaylists('{oops'), []);
   assert.deepEqual(lib.parsePlaylists(null), []);
-  const ok = { key: 'a', title: 'A', url: 'https://archive.org/download/a/a.mp3' };
-  const saved = [{ id: '1', name: 'Tối', tracks: [ok, null, { ...ok, url: 'https://evil.test/a' }] }, 5];
+  const ok = { key: 'local:a', title: 'A' };
+  const saved = [{ id: '1', name: 'Tối', tracks: [ok, null, { ...ok, key: 'a', url: 'https://evil.test/a' }] }, 5];
   assert.deepEqual(lib.parsePlaylists(JSON.stringify(saved))[0].tracks, [ok]);
-});
-
-test('album thiếu tác giả thì lấy tên nghệ sĩ chung của các bài', () => {
-  const make = (...artists) => lib.parseAlbum({
-    metadata: { identifier: 'x', licenseurl: 'https://creativecommons.org/licenses/by/4.0/' },
-    files: artists.map((artist, i) => ({ name: `${i}.mp3`, format: 'VBR MP3', artist })),
-  }).artist;
-  assert.equal(make('A', 'A'), 'A');
-  assert.equal(make('A', 'B'), 'Không rõ tác giả');
 });
 
 test('đọc nghệ sĩ và tên bài từ tên file', () => {

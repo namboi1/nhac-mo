@@ -1,6 +1,7 @@
 // Nhạc của tôi: lưu file người dùng chọn vào IndexedDB, không gửi đi đâu.
 // Danh sách được giữ sẵn trong bộ nhớ (Blob chỉ là tham chiếu tới file trên đĩa)
 // để trình phát lấy được bài tiếp theo ngay lập tức, kể cả khi đang khóa máy.
+import { readTags } from './tags.js';
 import { LOCAL_PREFIX, isAudioFile, audioType, parseFileName } from './lib.js';
 
 let items = [];
@@ -34,7 +35,7 @@ async function write(action) {
   return finished;
 }
 
-const toTrack = ({ key, title, artist }) => ({ key, title, artist, album: 'Nhạc của tôi', length: 0 });
+const toTrack = ({ key, title, artist, album, length = 0, added = 0 }) => ({ key, title, artist, album: album || 'Nhạc của tôi', length, added });
 export const localTracks = () => items.map(toTrack);
 
 export async function loadLocal() {
@@ -45,15 +46,17 @@ export async function loadLocal() {
 const sortItems = () => items.sort((a, b) => a.title.localeCompare(b.title, 'vi', { numeric: true }));
 
 /** Thêm từng file. Trả về số bài đã thêm, trùng, sai loại và lỗi nếu phải dừng giữa chừng. */
-export async function addFiles(files) {
+export async function addFiles(files, onProgress) {
   const result = { added: 0, duplicate: 0, unsupported: 0, error: null };
-  for (const file of files) {
+  for (const [n, file] of [...files].entries()) {
+    onProgress?.(n + 1, files.length);
     if (!isAudioFile(file)) { result.unsupported += 1; continue; }
     if (items.some((i) => i.fileName === file.name && i.size === file.size)) { result.duplicate += 1; continue; }
     const id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const blob = new Blob([file], { type: audioType(file) });
     const item = {
-      key: LOCAL_PREFIX + id, ...parseFileName(file.name),
-      fileName: file.name, size: file.size, blob: new Blob([file], { type: audioType(file) }),
+      key: LOCAL_PREFIX + id, ...fromTags(parseFileName(file.name), await readTags(blob)),
+      fileName: file.name, size: file.size, blob, added: Date.now(), scanned: true,
     };
     try { await write((store) => store.put(item)); } catch (e) { result.error = e; break; }
     items.push(item);
@@ -65,6 +68,36 @@ export async function addFiles(files) {
     navigator.storage?.persist?.().catch(() => {});
   }
   return result;
+}
+
+/** Ghép tên lấy từ tên file với thông tin trong file; thông tin trong file được ưu tiên. */
+const fromTags = (named, tags) => ({
+  title: tags.title || named.title, artist: tags.artist || named.artist, album: tags.album, length: tags.length, cover: tags.cover,
+});
+
+/** Số bài thêm từ trước khi app biết đọc thông tin trong file. */
+export const unscanned = () => items.filter((i) => !i.scanned).length;
+/** Đọc thông tin cho các bài cũ. Tên, ca sĩ, ảnh người dùng đã sửa thì giữ nguyên. Trả về các bài sau khi đọc. */
+export async function scanOld(onProgress) {
+  const old = items.filter((i) => !i.scanned);
+  const out = [];
+  for (const [n, { key, fileName, blob }] of old.entries()) {
+    onProgress?.(n + 1, old.length);
+    const named = parseFileName(fileName);
+    const best = fromTags(named, await readTags(blob));
+    const item = items.find((i) => i.key === key); // có thể vừa bị sửa hoặc xóa trong lúc đọc
+    if (!item) continue;
+    const fresh = {
+      ...item, scanned: true, album: best.album, length: best.length, cover: item.cover ?? best.cover,
+      title: item.title === named.title ? best.title : item.title, artist: item.artist === named.artist ? best.artist : item.artist,
+    };
+    await write((store) => store.put(fresh));
+    items = items.map((i) => (i.key === item.key ? fresh : i));
+    forgetCover(item.key);
+    out.push(toTrack(fresh));
+  }
+  sortItems();
+  return out;
 }
 
 export async function removeLocal(key) {
