@@ -14,10 +14,12 @@ export function cleanQuery(text) {
     .replace(/\s+/g, ' ');
 }
 
-export function buildSearchUrl(text, page = 1) {
+/** Tìm trong tên, nghệ sĩ và thể loại; byArtist: chỉ tìm đúng tên nghệ sĩ. */
+export function buildSearchUrl(text, page = 1, { byArtist = false } = {}) {
   const words = cleanQuery(text);
   let q = 'collection:netlabels AND mediatype:audio AND licenseurl:*creativecommons*';
-  if (words) q += ` AND (title:(${words}) OR creator:(${words}) OR subject:(${words}))`;
+  if (words && byArtist) q += ` AND creator:"${words}"`;
+  else if (words) q += ` AND (title:(${words}) OR creator:(${words}) OR subject:(${words}))`;
   const params = new URLSearchParams({ q, rows: PAGE_SIZE, page, output: 'json' });
   for (const field of ['identifier', 'title', 'creator', 'licenseurl']) params.append('fl[]', field);
   params.append('sort[]', 'downloads desc');

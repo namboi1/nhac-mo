@@ -37,12 +37,12 @@ async function archive(route) {
   const headers = { 'access-control-allow-origin': '*' };
   if (url.pathname.includes('advancedsearch')) {
     const page = url.searchParams.get('page');
-    const docs = Array.from({ length: 24 }, (_, i) => ({ identifier: `a${page}_${i}`, title: `Album ${page}-${i}`, licenseurl: LICENSE }));
+    const docs = Array.from({ length: 24 }, (_, i) => ({ identifier: `a${page}_${i}`, title: `Album ${page}-${i}`, creator: `Nghệ sĩ ${i % 6}`, licenseurl: LICENSE }));
     return route.fulfill({ headers, json: { response: { numFound: 100, docs } } });
   }
   if (url.pathname.startsWith('/metadata')) {
     const files = [1, 2, 3].map((n) => ({ name: `0${n}.mp3`, format: 'VBR MP3', title: n === 3 ? 'Bài 3 có cái tên rất dài để xuống dòng' : `Bài ${n}`, length: '60' }));
-    return route.fulfill({ headers, json: { metadata: { identifier: url.pathname.split('/').pop(), title: 'Album', licenseurl: LICENSE }, files } });
+    return route.fulfill({ headers, json: { metadata: { identifier: url.pathname.split('/').pop(), title: 'Album', creator: 'Nghệ sĩ 0', licenseurl: LICENSE }, files } });
   }
   if (url.pathname.startsWith('/download')) {
     const body = wav(60);
@@ -159,6 +159,7 @@ test('Khám phá: phát 30 bài, thả tim, nghe lại bài thích', async (t) =
   assert.equal(await page.getAttribute('#player-like', 'aria-pressed'), 'true');
   await page.click('#player-close');
   assert.match(await page.textContent('.panel'), /1 bài/);
+  await page.click('nav a >> text=Của tôi');
   await page.click('.tabs a >> text=Yêu thích');
   await page.waitForSelector('.row');
   assert.equal(await page.locator('.row').count(), 1);
@@ -222,6 +223,48 @@ test('nút lặp đổi tên theo chế độ', async (t) => {
     await page.click('#repeat');
     assert.equal(await page.getAttribute('#repeat', 'aria-label'), name);
   }
+});
+
+test('Bài hát: lọc kho album, phát thẳng từ lưới, làm mới gợi ý, quay lại đúng chỗ', async (t) => {
+  const page = await open(t, '#/songs');
+  await page.waitForSelector('.tile');
+  await page.waitForSelector('button.card');
+  await page.click('.pills button >> text=Jazz');
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 24);
+  await page.click('.more');
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 48);
+  await page.locator('.tile a').nth(30).scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await page.locator('.tile a').nth(30).click();
+  await page.waitForSelector('.head');
+  await page.click('.back');
+  await page.waitForSelector('.tile');
+  assert.equal(await page.evaluate(() => scrollY), before);
+  assert.equal(await page.getAttribute('.pills button >> text=Jazz', 'aria-pressed'), 'true');
+  await page.locator('.tile > button').first().click();
+  await page.waitForFunction(() => document.getElementById('mini-title').textContent.startsWith('Bài'));
+  await page.click('text=Làm mới');
+  await page.waitForSelector('button.card');
+});
+
+test('Nghệ sĩ: xếp hạng, theo dõi, ghi lịch sử nghe', async (t) => {
+  const page = await open(t, '#/artists');
+  await page.waitForSelector('.artists .artist');
+  assert.equal(await page.locator('.artists .artist').count(), 6); // bỏ trùng
+  await page.locator('.artists .artist').first().click();
+  await page.waitForSelector('.tile');
+  await page.click('.profile button');
+  assert.equal(await page.textContent('.profile button'), 'Đang theo dõi');
+  await page.locator('.tile > button').first().click();
+  await page.waitForFunction(() => document.getElementById('audio').currentTime > 0);
+  await page.evaluate(() => { document.getElementById('audio').currentTime = 35; });
+  await page.waitForFunction(() => localStorage['nhac-mo.plays']);
+  await page.click('.back');
+  await page.waitForSelector('.artists .artist');
+  const text = await page.textContent('#view');
+  assert.match(text, /Đang theo dõi/);
+  assert.match(text, /khám phá 1 nghệ sĩ mới/);
+  assert.match(text, /Đã nghe 1 lượt/);
 });
 
 test('mạng treo: vẫn mở được app bằng bản đã lưu', async (t) => {

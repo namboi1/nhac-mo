@@ -24,12 +24,12 @@ export function seededRandom(text) {
 }
 
 /** Lấy vài bài mỗi album, ưu tiên bài dài từ 1 đến 15 phút, rồi trộn lên. */
-export function pickTracks(albums, random) {
+export function pickTracks(albums, random, size = DAILY_SIZE) {
   const songs = albums.flatMap(({ tracks }) => {
     const usual = tracks.filter((t) => t.length >= 60 && t.length <= 900);
     return shuffled(usual.length ? usual : tracks, random).slice(0, PER_ALBUM);
   });
-  return shuffled(songs, random).slice(0, DAILY_SIZE);
+  return shuffled(songs, random).slice(0, size);
 }
 
 /** Đọc bộ bài đã lưu. Trả về null nếu hỏng hoặc trống. */
@@ -41,13 +41,13 @@ export function parseDaily(text) {
 }
 
 /** Tạo bộ bài của một ngày. getJson(url) trả về dữ liệu JSON. */
-export async function makeDaily(day, getJson) {
+export async function makeDaily(day, getJson, { albums: count = ALBUMS, size = DAILY_SIZE } = {}) {
   const random = seededRandom(day);
   const { albums } = parseSearch(await getJson(buildSearchUrl('', 1 + Math.floor(random() * PAGES))));
-  const chosen = shuffled(albums, random).slice(0, ALBUMS);
+  const chosen = shuffled(albums, random).slice(0, count);
   const results = await Promise.allSettled(chosen.map(async ({ id }) =>
     parseAlbum(await getJson(`https://archive.org/metadata/${encodeURIComponent(id)}`))));
-  const tracks = pickTracks(results.filter((r) => r.status === 'fulfilled').map((r) => r.value), random);
+  const tracks = pickTracks(results.filter((r) => r.status === 'fulfilled').map((r) => r.value), random, size);
   if (!tracks.length) throw results.find((r) => r.status === 'rejected')?.reason ?? new Error('Hôm nay chưa chọn được bài nào');
   return { day, tracks, complete: tracks.length >= ENOUGH };
 }
