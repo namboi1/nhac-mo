@@ -42,7 +42,7 @@
       <p><small>Đang phát từ</small><span id="player-album"></span></p>
     </header>
     <div id="art" class="art" role="button" tabindex="0" aria-label="Ẩn hoặc hiện nút điều khiển">
-      <img id="player-cover" class="cover" alt="" draggable="false">
+      <div class="frame"><img id="player-cover" class="cover" alt="" draggable="false"></div>
       <span id="skip-hint" class="skip-hint" aria-hidden="true"></span>
     </div>
     <div class="now">
@@ -51,8 +51,14 @@
         <p id="player-artist" class="muted"></p>
       </div>
       <button id="player-like" class="icon" aria-label="Yêu thích" aria-pressed="false"></button>
-      <button id="player-marks" class="icon" aria-label="Mốc trong bài"></button>
-      <button id="player-add" class="icon" aria-label="Thêm vào danh sách phát"></button>
+    </div>
+    <div class="tools">
+      <button id="back15" aria-label="Lùi 15 giây"><span id="back15-icon"></span>Lùi</button>
+      <button id="player-add" aria-label="Thêm vào danh sách phát"><span id="player-add-icon"></span>Thêm</button>
+      <button id="player-marks" aria-label="Mốc trong bài"><span id="player-marks-icon"></span>Mốc</button>
+      <button id="player-eq"><span id="player-eq-icon"></span><span id="player-eq-label">Chỉnh âm</span></button>
+      <button id="player-edit" hidden><span id="player-edit-icon"></span>Sửa</button>
+      <button id="skip15" aria-label="Tới 15 giây"><span id="skip15-icon"></span>Tới</button>
     </div>
     <div class="progress">
       <div class="bar">
@@ -62,17 +68,11 @@
       <div class="times"><span id="time-now">0:00</span><span id="time-total">0:00</span></div>
     </div>
     <div class="controls">
+      <button id="shuffle" class="icon mode" aria-label="Trộn bài"></button>
       <button id="prev" class="icon" aria-label="Bài trước"></button>
-      <button id="back15" class="icon" aria-label="Lùi 15 giây"></button>
       <button id="play" class="icon main" aria-label="Phát"></button>
-      <button id="skip15" class="icon" aria-label="Tới 15 giây"></button>
       <button id="next" class="icon" aria-label="Bài tiếp"></button>
-    </div>
-    <div class="tools">
-      <button id="shuffle"><span id="shuffle-icon"></span>Trộn bài</button>
-      <button id="repeat"><span id="repeat-icon"></span><span id="repeat-label">Lặp lại</span></button>
-      <button id="player-eq"><span id="player-eq-icon"></span><span id="player-eq-label">Chỉnh âm</span></button>
-      <button id="player-edit" hidden><span id="player-edit-icon"></span>Sửa</button>
+      <button id="repeat" class="icon mode" aria-label="Lặp lại"></button>
     </div>
     <p id="player-credit" class="credit">
       <a id="player-license" target="_blank" rel="noopener"></a>
