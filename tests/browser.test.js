@@ -41,8 +41,8 @@ async function archive(route) {
     return route.fulfill({ headers, json: { response: { numFound: 100, docs } } });
   }
   if (url.pathname.startsWith('/metadata')) {
-    const files = [1, 2, 3].map((n) => ({ name: `0${n}.mp3`, format: 'VBR MP3', title: `Bài ${n}`, length: '60' }));
-    return route.fulfill({ headers, json: { metadata: { identifier: 'a', title: 'Album', licenseurl: LICENSE }, files } });
+    const files = [1, 2, 3].map((n) => ({ name: `0${n}.mp3`, format: 'VBR MP3', title: n === 3 ? 'Bài 3 có cái tên rất dài để xuống dòng' : `Bài ${n}`, length: '60' }));
+    return route.fulfill({ headers, json: { metadata: { identifier: url.pathname.split('/').pop(), title: 'Album', licenseurl: LICENSE }, files } });
   }
   if (url.pathname.startsWith('/download')) {
     const body = wav(60);
@@ -74,7 +74,7 @@ before(async () => {
 after(async () => { await browser?.close(); server.closeAllConnections(); server.close(); });
 
 test('quay lại từ album: còn đủ kết quả và đúng chỗ cuộn', async (t) => {
-  const page = await open(t);
+  const page = await open(t, '#/search');
   await page.click('.more');
   await page.waitForFunction(() => document.querySelectorAll('.row').length === 48);
   await page.locator('.row').nth(40).scrollIntoViewIfNeeded();
@@ -94,7 +94,7 @@ test('quay lại từ album: còn đủ kết quả và đúng chỗ cuộn', as
   await page.waitForFunction(() => document.querySelectorAll('.row').length === 24);
 });
 
-test('thông báo trong trình phát đọc được ở chế độ sáng', async (t) => {
+test('thông báo trong trình phát đọc được', async (t) => {
   const page = await open(t, '#/album/a');
   await page.click('.row .open');
   await page.click('#mini-open');
@@ -142,6 +142,56 @@ test('xóa bài trong hàng đợi, rồi xóa nốt bài đang phát', async (t
   await page.click('#edit-delete');
   await page.waitForSelector('#mini', { state: 'hidden' });
   assert.equal(await page.evaluate(() => document.querySelectorAll('dialog[open]').length), 0);
+});
+
+test('Khám phá: phát 30 bài, thả tim, nghe lại bài thích', async (t) => {
+  const page = await open(t);
+  const daily = page.locator('.shelf').first().locator('button.card');
+  await daily.first().waitFor();
+  assert.equal(await daily.count(), 30);
+  // Tên dài hay ngắn thì ảnh vẫn thẳng hàng.
+  const tops = await page.locator('.shelf').first().locator('.cover').evaluateAll((all) => all.map((c) => c.getBoundingClientRect().top));
+  assert.equal(new Set(tops).size, 1);
+  await page.click('.hero button');
+  await page.waitForFunction(() => document.querySelector('.card.playing'));
+  await page.click('#mini-open');
+  await page.click('#player-like');
+  assert.equal(await page.getAttribute('#player-like', 'aria-pressed'), 'true');
+  await page.click('#player-close');
+  assert.match(await page.textContent('.panel'), /1 bài/);
+  await page.click('.tabs a >> text=Yêu thích');
+  await page.waitForSelector('.row');
+  assert.equal(await page.locator('.row').count(), 1);
+  await page.reload();
+  await page.waitForSelector('.row');
+  assert.equal(await page.locator('.row').count(), 1);
+  await page.click('[aria-label$="khỏi Yêu thích"]');
+  assert.match(await page.textContent('.note'), /Chưa có bài nào/);
+});
+
+test('Khám phá: mở album rồi quay lại đúng chỗ, giữ sáng đúng tab', async (t) => {
+  const page = await open(t);
+  await page.locator('a.card').nth(3).scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  assert.ok(before > 0);
+  await page.locator('a.card').nth(3).click();
+  await page.waitForSelector('.head');
+  assert.equal(await page.textContent('nav a[aria-current]'), 'Thư viện');
+  await page.click('.back');
+  await page.waitForSelector('.hero');
+  assert.equal(await page.evaluate(() => scrollY), before);
+});
+
+test('mất mạng: Khám phá vẫn mở và cho thử lại', async (t) => {
+  const page = await open(t, '#/mine');
+  await page.context().unroute('https://archive.org/**');
+  await page.context().route('https://archive.org/**', (r) => r.abort());
+  await page.click('nav a >> text=Thư viện');
+  await page.waitForSelector('.shelf .note button');
+  await page.context().unroute('https://archive.org/**');
+  await page.context().route('https://archive.org/**', archive);
+  await page.locator('.shelf .note button').first().click();
+  await page.waitForSelector('.shelf button.card');
 });
 
 test('mạng treo: vẫn mở được app bằng bản đã lưu', async (t) => {

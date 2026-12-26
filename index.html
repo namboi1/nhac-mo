@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nhạc Mở</title>
   <meta name="description" content="Nghe nhạc giấy phép Creative Commons từ Internet Archive">
-  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#171a18" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#080d24">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Nhạc Mở">
   <link rel="manifest" href="manifest.webmanifest">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="sky" aria-hidden="true"></div>
   <main id="view"></main>
 
   <footer class="dock">
@@ -28,9 +29,9 @@
       <span id="mini-bar" class="mini-bar"></span>
     </div>
     <nav>
-      <a href="#/">Tìm nhạc</a>
-      <a href="#/mine">Nhạc của tôi</a>
-      <a href="#/lists">Danh sách phát</a>
+      <a href="#/"><span id="tab-library"></span>Thư viện</a>
+      <a href="#/search"><span id="tab-search"></span>Tìm kiếm</a>
+      <a href="#/mine"><span id="tab-mine"></span>Của tôi</a>
     </nav>
   </footer>
 
@@ -49,6 +50,7 @@
         <h2 id="player-title"></h2>
         <p id="player-artist" class="muted"></p>
       </div>
+      <button id="player-like" class="icon" aria-label="Yêu thích" aria-pressed="false"></button>
       <button id="player-marks" class="icon" aria-label="Mốc trong bài"></button>
       <button id="player-add" class="icon" aria-label="Thêm vào danh sách phát"></button>
     </div>
