@@ -194,6 +194,36 @@ test('mất mạng: Khám phá vẫn mở và cho thử lại', async (t) => {
   await page.waitForSelector('.shelf button.card');
 });
 
+test('trình phát vừa một màn hình, kể cả máy nhỏ', async (t) => {
+  const page = await open(t, '#/album/a');
+  await page.click('.row .open');
+  await page.click('#mini-open');
+  for (const [width, height] of [[320, 568], [375, 667], [393, 852], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    const { over, wide, ratio, off } = await page.evaluate(() => {
+      const box = document.getElementById('player');
+      document.getElementById('player-bg').style.display = 'none'; // ảnh nền cố ý to hơn màn hình
+      const frame = document.querySelector('.frame').getBoundingClientRect();
+      const cover = document.getElementById('player-cover').getBoundingClientRect();
+      return { over: box.scrollHeight - box.clientHeight, wide: box.scrollWidth - box.clientWidth, ratio: cover.width / cover.height, off: frame.left + frame.width / 2 - box.clientWidth / 2 };
+    });
+    assert.ok(wide <= 0, `tràn ngang ${wide}px ở ${width}x${height}`);
+    if (height >= 568) assert.ok(over <= 0, `tràn dọc ${over}px ở ${width}x${height}`);
+    assert.ok(Math.abs(ratio - 1) < 0.01);
+    assert.ok(Math.abs(off) < 1, `khung lệch ${off}px ở ${width}x${height}`);
+  }
+});
+
+test('nút lặp đổi tên theo chế độ', async (t) => {
+  const page = await open(t, '#/album/a');
+  await page.click('.row .open');
+  await page.click('#mini-open');
+  for (const name of ['Lặp tất cả', 'Lặp một bài', 'Lặp lại: tắt']) {
+    await page.click('#repeat');
+    assert.equal(await page.getAttribute('#repeat', 'aria-label'), name);
+  }
+});
+
 test('mạng treo: vẫn mở được app bằng bản đã lưu', async (t) => {
   const page = await open(t, '', { serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready);

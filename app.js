@@ -168,6 +168,7 @@ function restoreSession() {
 
 function trackCover(track) { return isLocal(track) ? localCoverUrl(track.key) ?? DEFAULT_COVER : coverUrl(track.albumId); }
 
+const REPEAT_NAMES = { off: 'Lặp lại: tắt', all: 'Lặp tất cả', one: 'Lặp một bài' };
 function renderPlayer() {
   const track = player.current();
   $('mini').hidden = !track;
@@ -189,7 +190,8 @@ function renderPlayer() {
   $('shuffle').classList.toggle('on', shuffle);
   $('shuffle').setAttribute('aria-pressed', shuffle);
   $('repeat').classList.toggle('on', repeat !== 'off');
-  $('repeat-label').textContent = { off: 'Lặp lại', all: 'Lặp tất cả', one: 'Lặp một bài' }[repeat];
+  $('repeat').classList.toggle('one', repeat === 'one');
+  $('repeat').setAttribute('aria-label', REPEAT_NAMES[repeat]);
   $('player-edit').hidden = !isLocal(track);
   $('player-like').setAttribute('aria-pressed', isLiked(track));
   $('player-credit').hidden = isLocal(track);
@@ -224,23 +226,28 @@ function renderTicks() {
     return tick;
   }));
 }
-function paintSeek() { $('seek').style.setProperty('--done', `${(100 * $('seek').value) / $('seek').max}%`); }
+function paintSeek() { $('seek').style.setProperty('--at', $('seek').value / $('seek').max); }
 $('seek').oninput = () => { seeking = true; paintSeek(); $('time-now').textContent = formatTime(+$('seek').value); };
 $('seek').onchange = () => { seeking = false; player.seek(+$('seek').value); renderTime(); };
 setIcon($('prev'), 'prev'); setIcon($('next'), 'next'); setIcon($('mini-next'), 'next');
-setIcon($('player-close'), 'down'); setIcon($('player-add'), 'add'); setIcon($('player-like'), 'heart'); setIcon($('player-eq-icon'), 'eq'); setIcon($('player-edit-icon'), 'edit');
+setIcon($('player-close'), 'down'); setIcon($('player-add-icon'), 'add'); setIcon($('player-like'), 'heart'); setIcon($('player-eq-icon'), 'eq'); setIcon($('player-edit-icon'), 'edit');
 setIcon($('tab-library'), 'library'); setIcon($('tab-search'), 'search'); setIcon($('tab-mine'), 'user');
 $('play').onclick = $('mini-play').onclick = player.toggle;
 $('next').onclick = $('mini-next').onclick = player.next;
 $('prev').onclick = player.prev;
-setIcon($('back15'), 'back15'); setIcon($('skip15'), 'skip15');
-setIcon($('shuffle-icon'), 'shuffle'); setIcon($('repeat-icon'), 'repeat');
+setIcon($('back15-icon'), 'back15'); setIcon($('skip15-icon'), 'skip15');
+setIcon($('shuffle'), 'shuffle'); setIcon($('repeat'), 'repeat');
 $('back15').onclick = () => player.skip(-15);
 $('skip15').onclick = () => player.skip(15);
-$('shuffle').onclick = () => { player.setShuffle(!player.mode().shuffle); store(MODE_STORE, player.mode()); };
+$('shuffle').onclick = () => {
+  player.setShuffle(!player.mode().shuffle);
+  store(MODE_STORE, player.mode());
+  toast(player.mode().shuffle ? 'Đang trộn bài' : 'Phát theo thứ tự');
+};
 $('repeat').onclick = () => {
   player.setRepeat(REPEATS[(REPEATS.indexOf(player.mode().repeat) + 1) % REPEATS.length]);
   store(MODE_STORE, player.mode());
+  toast(REPEAT_NAMES[player.mode().repeat]);
 };
 $('player-close').onclick = () => $('player').close();
 $('mini-open').onclick = () => {
@@ -330,7 +337,7 @@ function markLimit() {
 }
 const SONG_CHANGED = 'Nhạc đã sang bài khác. Đóng hộp này rồi mở lại để đặt mốc cho bài mới.';
 let editingMark = null;
-setIcon($('player-marks'), 'flag');
+setIcon($('player-marks-icon'), 'flag');
 
 function saveMarks(track, list) {
   if (list.length) allMarks[track.key] = list; else delete allMarks[track.key];

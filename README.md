@@ -24,7 +24,7 @@ Trong thư mục này chạy `python -m http.server 8321 --bind 127.0.0.1`, rồ
 | `equalizer.js` | Chỉnh âm trầm, trung, cao bằng Web Audio |
 | `gestures.js` | Nhận chạm, chạm đúp và vuốt trên trình phát |
 | `discover.js` | Chọn 30 bài mỗi ngày cho màn hình Khám phá |
-| `sky.svg`, `dial.svg` | Nền trời đêm, vẽ bằng `python tools/make_sky.py .` |
+| `sky.svg`, `dial.svg`, `frame.svg` | Nền trời đêm và khung ảnh bìa, vẽ bằng `python tools/make_sky.py .` |
 | `app.js` | Các màn hình và danh sách phát |
 | `sw.js` | Lưu giao diện để mở khi mất mạng |
 | `tools/make_icons.py` | Vẽ biểu tượng: `python tools/make_icons.py .` |

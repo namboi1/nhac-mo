@@ -1,4 +1,5 @@
-"""Vẽ nền trời đêm: sky.svg (sao và chòm sao) và dial.svg (vòng thiên văn).
+"""Vẽ nền trời đêm: sky.svg (sao và chòm sao), dial.svg (vòng thiên văn)
+và frame.svg (khung quanh ảnh bìa trong trình phát).
 
 Chạy: python tools/make_sky.py .
 """
@@ -53,6 +54,29 @@ def dial():
             + f'<path d="{rays}" fill="{GOLD}" opacity=".7"/>'
             + f'<circle cx="336" cy="105" r="6" fill="{GOLD}"/><circle cx="66" cy="110" r="4" fill="{GOLD}"/></svg>')
 
+def frame():
+    """Khung 400 x 460. Ảnh bìa nằm ở ô 348 x 348 từ điểm (26, 76); style.css dùng đúng tỉ lệ này."""
+    L, T, S = 8, 58, 384
+    R, B = L + S, T + S
+    marks = ''
+    for i in range(1, 64):
+        at, size = S * i / 64, 8 if i % 8 == 0 else 4
+        marks += (f'M{L + at:.1f} {T}v{size}M{L + at:.1f} {B}v-{size}M{L} {T + at:.1f}h{size}M{R} {T + at:.1f}h-{size}')
+    arcs = f'M{L + 34} {T}a34 34 0 0 1-34 34M{R - 34} {T}a34 34 0 0 0 34 34M{L + 34} {B}a34 34 0 0 0-34-34M{R - 34} {B}a34 34 0 0 1 34-34'
+    corners = ''.join(star(x, y, 10) for x in (L, R) for y in (T, B))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 460"><defs><linearGradient id="g" x2="1" y2="1">'
+            '<stop stop-color="#b8924e"/><stop offset=".3" stop-color="#f3dfae"/><stop offset=".6" stop-color="#b8924e"/><stop offset="1" stop-color="#f3dfae"/></linearGradient></defs>'
+            f'<g fill="none" stroke="url(#g)"><rect x="{L}" y="{T}" width="{S}" height="{S}" stroke-width="2"/>'
+            f'<rect x="{L + 10}" y="{T + 10}" width="{S - 20}" height="{S - 20}" stroke-width=".7"/>'
+            f'<path d="{marks}" stroke-width=".8"/><path d="{arcs}" stroke-width="1"/></g>'
+            # Đỉnh khung: trăng khuyết ôm ngôi sao, trên đế xanh đêm.
+            '<path d="M152 58q22-3 30-16h36q8 13 30 16z" fill="#0d1438" stroke="#d9b36a" stroke-width="1.5"/>'
+            '<path d="M212 6a20 20 0 1 0 8 27 16 16 0 1 1-8-27z" fill="#f3dfae"/>'
+            f'<path d="{star(211, 20, 8)}{corners}" fill="#fff3d0"/>'
+            '<rect x="140" y="431" width="120" height="22" rx="3" fill="#0d1438" stroke="#d9b36a"/>'
+            '<text x="201.500" y="446.500" text-anchor="middle" font-family="Georgia,serif" font-size="12" letter-spacing="3" fill="#f3dfae">NHẠC MỞ</text></svg>')
+
 out = Path(sys.argv[1])
 (out / 'sky.svg').write_text(sky() + '\n')
 (out / 'dial.svg').write_text(dial() + '\n')
+(out / 'frame.svg').write_text(frame() + '\n', encoding='utf8')
