@@ -119,3 +119,24 @@ test('xóa bài đang tạm dừng thì không tự phát bài kế', () => {
   player.toggle();
   assert.equal(audio.src, 'blob:local:B');
 });
+
+test('đổi qua lại giữa thẻ audio và trình phát YouTube', () => {
+  const video = new FakeAudio();
+  const { audio, player } = setup({ getUrl: (t) => t.key, getElement: (t) => (t.key.startsWith('yt:') ? video : null) });
+  player.play([local[0], { key: 'yt:abcdefghij1', title: 'V' }, local[1]], 0);
+  audio.start(30);
+  player.next();
+  assert.equal(audio.src, '');
+  assert.equal(audio.paused, true);
+  assert.equal(video.src, 'yt:abcdefghij1');
+  assert.equal(player.playing(), true);
+  audio.emit('ended'); // sự kiện muộn của thẻ cũ
+  assert.equal(player.current().title, 'V');
+  const eqAudio = new FakeAudio();
+  player.switchTo(eqAudio); // bật chỉnh âm khi đang xem video: không ngắt video
+  assert.equal(video.paused, false);
+  video.start(30);
+  video.emit('ended');
+  assert.equal(video.src, '');
+  assert.equal(eqAudio.src, 'local:B');
+});

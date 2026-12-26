@@ -7,10 +7,11 @@ const SKIP = 15;
 const DECODE_ERROR = 3; // MediaError.MEDIA_ERR_DECODE: file hỏng, thử lại cũng vô ích
 
 export function createPlayer(element, {
-  onChange, onError, getUrl = (t) => t.url, getCover, getMarks = () => [], onStart, onTime, onQueue,
+  onChange, onError, getUrl = (t) => t.url, getElement = () => null, getCover, getMarks = () => [], onStart, onTime, onQueue,
   mode = { shuffle: false, repeat: 'off' },
 }) {
-  let audio;
+  let audio; // thẻ đang phát
+  let base; // thẻ dùng cho bài thường; bài YouTube dùng thẻ riêng do getElement trả về
   const wired = new Set();
   let original = []; // thứ tự gốc của danh sách
   let queue = []; // thứ tự phát, khác thứ tự gốc khi đang trộn bài
@@ -36,6 +37,7 @@ export function createPlayer(element, {
     pending = time > 0 ? { time, duration } : null;
     const track = current();
     const url = getUrl(track);
+    use(getElement(track) ?? base);
     if (!url) { unload(); fail(); return; }
     audio.src = url;
     start();
@@ -43,6 +45,14 @@ export function createPlayer(element, {
     showMetadata();
     onQueue?.();
     onChange();
+  }
+
+  function use(el) {
+    if (el === audio) return;
+    const old = audio;
+    wire(el);
+    audio = el; // đổi trước, để sự kiện của thẻ cũ bị bỏ qua
+    if (old?.src) { old.pause(); old.removeAttribute('src'); old.load(); }
   }
 
   function showMetadata() {
@@ -180,7 +190,8 @@ export function createPlayer(element, {
     },
     /** Chuyển sang thẻ <audio> khác, giữ nguyên bài và vị trí đang nghe. */
     switchTo(el) {
-      if (el === audio) return;
+      base = el;
+      if (el === audio || (current() && getElement(current()))) return;
       const old = audio;
       wire(el);
       if (!old?.src) { audio = el; return; }

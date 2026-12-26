@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nhạc Mở</title>
-  <meta name="description" content="Nghe nhạc giấy phép Creative Commons từ Internet Archive">
+  <meta name="description" content="Nghe nhạc của bạn và nhạc trên YouTube">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" content="#080d24">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,7 +19,7 @@
   <div class="sky" aria-hidden="true"></div>
   <main id="view"></main>
 
-  <footer class="dock">
+  <footer id="dock" class="dock">
     <div id="mini" class="mini" hidden>
       <button id="mini-open" class="mini-open" aria-label="Mở trình phát">
         <img id="mini-cover" class="cover" alt="">
@@ -75,9 +76,31 @@
       <button id="repeat" class="icon mode" aria-label="Lặp lại"></button>
     </div>
     <p id="player-credit" class="credit">
-      <a id="player-license" target="_blank" rel="noopener"></a>
-      <a id="player-source" target="_blank" rel="noopener">Trang gốc</a>
+      <a id="player-source" target="_blank" rel="noopener">Xem trên YouTube</a>
     </p>
+  </dialog>
+
+  <!-- Nằm ngoài trình phát: chuyển chỗ một iframe trong trang sẽ làm video tải lại từ đầu. -->
+  <div id="video" class="video" hidden><div id="video-frame"></div></div>
+
+  <dialog id="youtube" class="picker" aria-label="Kết nối YouTube">
+    <h2>Kết nối YouTube</h2>
+    <p class="credit">Để tìm nhạc trong app, bạn cần một khóa API miễn phí của Google. Dán liên kết YouTube vào ô tìm kiếm thì không cần khóa.</p>
+    <ol class="steps">
+      <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">trang YouTube Data API v3</a>, tạo dự án rồi bấm <b>Enable</b>.</li>
+      <li>Vào <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a>, chọn <b>Create credentials</b>, <b>API key</b>.</li>
+      <li>Giới hạn khóa: <b>Websites</b> là <code id="youtube-site"></code>, <b>API</b> là YouTube Data API v3.</li>
+      <li>Dán khóa vào đây:</li>
+    </ol>
+    <form id="youtube-form">
+      <input id="youtube-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…" aria-label="Khóa API" required>
+      <button id="youtube-save">Lưu</button>
+    </form>
+    <p class="credit">Khóa chỉ lưu trên máy này và chỉ gửi cho Google. Mỗi ngày tìm được khoảng 100 lần. Khi dùng, bạn đồng ý với <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Điều khoản YouTube</a> và <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Chính sách riêng tư của Google</a>.</p>
+    <div class="edit-foot">
+      <button id="youtube-close" class="quiet">Đóng</button>
+      <button id="youtube-remove" class="quiet danger">Xóa khóa</button>
+    </div>
   </dialog>
 
   <dialog id="picker" class="picker" aria-label="Chọn danh sách phát">
