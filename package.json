@@ -2,5 +2,8 @@
   "name": "nhac-mo",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tests/lib.test.js" }
+  "scripts": {
+    "test": "node --test tests/lib.test.js tests/player.test.js tests/sw.test.js",
+    "test:browser": "node --test tests/browser.test.js"
+  }
 }

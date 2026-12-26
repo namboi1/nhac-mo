@@ -296,6 +296,14 @@ $('player-edit').onclick = () => openEditor(player.current());
 
 // ---------- Mốc trong bài ----------
 let marking; // bài đang mở màn hình mốc
+let markingTotal = 0; // độ dài của bài đó
+/** Nhạc có thể tự sang bài khác khi hộp mốc đang mở. */
+const markingIsPlaying = () => player.current()?.key === marking.key;
+function markLimit() {
+  if (markingIsPlaying()) markingTotal = player.duration();
+  return markingTotal;
+}
+const SONG_CHANGED = 'Nhạc đã sang bài khác. Đóng hộp này rồi mở lại để đặt mốc cho bài mới.';
 let editingMark = null;
 setIcon($('player-marks'), 'flag');
 
@@ -306,17 +314,17 @@ function saveMarks(track, list) {
 }
 function resetMarkForm() {
   editingMark = null;
-  $('mark-time').value = player.current()?.key === marking.key ? formatTime(player.time()) : '0:00';
+  $('mark-time').value = markingIsPlaying() ? formatTime(player.time()) : '0:00';
   $('mark-title').value = '';
   $('mark-save').textContent = 'Thêm';
 }
 function renderMarks() {
   const list = marksOf(marking);
-  const playing = player.current()?.key === marking.key ? player.mark() : null;
+  const playing = markingIsPlaying() ? player.mark() : null;
   $('marks-list').replaceChildren(...(list.length ? list.map((mark) => {
     const row = el('div', { className: `row${mark === playing ? ' playing' : ''}` },
       el('button', { className: 'open', onclick: () => {
-        if (player.current()?.key !== marking.key) return;
+        if (!markingIsPlaying()) { toast(SONG_CHANGED); return; }
         player.seek(mark.time);
         if (!player.playing()) player.toggle();
         $('marks').close();
@@ -338,18 +346,22 @@ function renderMarks() {
 }
 $('player-marks').onclick = () => {
   marking = player.current();
+  markLimit();
   $('mark-paste').value = '';
   $('marks-bulk').open = false;
   resetMarkForm();
   renderMarks();
   $('marks').showModal();
 };
-$('mark-now').onclick = () => { $('mark-time').value = formatTime(player.time()); };
+$('mark-now').onclick = () => {
+  if (!markingIsPlaying()) { toast(SONG_CHANGED); return; }
+  $('mark-time').value = formatTime(player.time());
+};
 $('mark-form').onsubmit = (e) => {
   e.preventDefault();
   const time = parseClock($('mark-time').value);
   if (time === null) { toast('Thời gian cần có dạng 12:30 hoặc 1:02:30'); return; }
-  if (player.duration() && time >= player.duration()) { toast('Mốc này nằm ngoài độ dài của bài'); return; }
+  if (markLimit() && time >= markLimit()) { toast('Mốc này nằm ngoài độ dài của bài'); return; }
   const others = marksOf(marking).filter((m) => m !== editingMark);
   const title = $('mark-title').value.trim() || `Mốc ${others.length + 1}`;
   saveMarks(marking, mergeMarks(others, { time, title }));
@@ -358,7 +370,7 @@ $('mark-form').onsubmit = (e) => {
 };
 $('mark-import').onclick = () => {
   const found = parseMarkList($('mark-paste').value);
-  const total = player.duration();
+  const total = markLimit();
   const valid = found.filter((m) => !total || m.time < total);
   if (!valid.length) { toast(found.length ? 'Các mốc đều nằm ngoài độ dài của bài' : 'Không thấy mốc nào. Mỗi dòng cần có thời gian, ví dụ 12:30 Tên bài'); return; }
   saveMarks(marking, mergeMarks(marksOf(marking), valid));
@@ -475,6 +487,8 @@ $('edit-delete').onclick = async () => {
   if (!confirm('Xóa bài này khỏi app? File gốc của bạn không bị ảnh hưởng.')) return;
   try { await removeLocal(key); } catch { toast('Không xóa được, thử lại sau'); return; }
   changePlaylists((tracks) => tracks.filter((t) => t.key !== key), key);
+  player.remove(key);
+  if (!player.current()) $('player').close();
   saveMarks({ key }, []);
   $('editor').close();
   refreshLocal();
@@ -516,6 +530,10 @@ async function getJson(url, signal) {
 const explain = (e) => (e.name === 'TimeoutError' ? 'Internet Archive phản hồi quá lâu.'
   : e instanceof TypeError ? 'Không kết nối được. Kiểm tra mạng của bạn.' : `${e.message}.`);
 
+// Kết quả tìm gần nhất, để quay lại từ album vẫn thấy đúng chỗ đang xem.
+let lastSearch = null;
+let onLeave = null; // việc cần làm trước khi rời màn hình hiện tại
+
 function showSearch(query, signal) {
   const input = el('input', { type: 'search', value: query, placeholder: 'Tên bài, nghệ sĩ, thể loại', 'aria-label': 'Tìm nhạc', enterKeyHint: 'search' });
   const form = el('form', {}, input, el('button', {}, 'Tìm'));
@@ -526,23 +544,33 @@ function showSearch(query, signal) {
   const status = el('div');
   view.replaceChildren(el('h1', {}, 'Nhạc Mở'), form, genres, list, status);
 
-  let page = 1;
+  const resumed = lastSearch?.query === query && lastSearch.page > 1;
+  if (!resumed) lastSearch = { query, albums: [], page: 1, more: false, scroll: 0 };
+  const state = lastSearch;
+  onLeave = () => { state.scroll = scrollY; };
+
+  const show = (albums) => {
+    list.append(...albums.map((a) => el('li', { className: 'row' },
+      el('a', { href: `#/album/${encodeURIComponent(a.id)}` }, cover(a.id), text(a.title, `${a.artist}, ${a.license.name}`)))));
+    status.replaceChildren(...(state.more ? [el('button', { className: 'more', onclick: load }, 'Xem thêm')]
+      : list.children.length ? [] : [note('Không tìm thấy. Thử từ khóa tiếng Anh hoặc tên thể loại.')]));
+  };
   async function load() {
     status.replaceChildren(note('Đang tìm…'));
     try {
-      const { albums, total } = parseSearch(await getJson(buildSearchUrl(query, page), signal));
+      const { albums, total } = parseSearch(await getJson(buildSearchUrl(query, state.page), signal));
       if (signal.aborted) return;
-      list.append(...albums.map((a) => el('li', { className: 'row' },
-        el('a', { href: `#/album/${encodeURIComponent(a.id)}` }, cover(a.id), text(a.title, `${a.artist}, ${a.license.name}`)))));
-      const more = page * PAGE_SIZE < total;
-      page += 1;
-      status.replaceChildren(...(more ? [el('button', { className: 'more', onclick: load }, 'Xem thêm')]
-        : list.children.length ? [] : [note('Không tìm thấy. Thử từ khóa tiếng Anh hoặc tên thể loại.')]));
+      state.more = state.page * PAGE_SIZE < total;
+      state.page += 1;
+      state.albums.push(...albums);
+      show(albums);
     } catch (e) {
       if (!signal.aborted) status.replaceChildren(note(explain(e), load));
     }
   }
-  return load();
+  if (!resumed) { load(); return; }
+  show(state.albums);
+  scrollTo(0, state.scroll);
 }
 
 async function showAlbum(id, signal) {
@@ -635,7 +663,13 @@ function route() {
   else if (name === 'list') showList(arg);
   else showSearch(name === 'search' ? arg : '', pending.signal);
 }
-addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
+history.scrollRestoration = 'manual'; // app tự nhớ chỗ cuộn, trình duyệt không chen vào
+addEventListener('hashchange', () => {
+  onLeave?.();
+  onLeave = null;
+  scrollTo(0, 0);
+  route();
+});
 route();
 loadLocal().then(refreshLocal)
   .catch((e) => console.warn('Không đọc được nhạc đã lưu', e))

@@ -82,7 +82,7 @@ dialog { border: 0; color: var(--ink); background: var(--raised); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 /* Trình phát luôn nền tối vì nằm trên ảnh bài hát đã làm mờ. */
 .player {
-  color-scheme: dark; --ink: #fff; --soft: rgb(255 255 255 / .72); --line: rgb(255 255 255 / .16);
+  color-scheme: dark; --ink: #fff; --soft: rgb(255 255 255 / .72); --line: rgb(255 255 255 / .16); --paper: #111412;
   width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden auto; background: #111412;
   padding: calc(env(safe-area-inset-top) + 8px) 24px calc(env(safe-area-inset-bottom) + 16px);
 }
